@@ -1,0 +1,32 @@
+// User-facing strings for the Agents Dock plugin.
+
+import { agentsDockPlugin } from "./plugin.ts";
+
+export const messages = agentsDockPlugin.messages({
+	en: {
+		agents: "Agents",
+		working: "Working",
+		done: "Done",
+		failed: "Failed",
+		idle: "Idle",
+		collapseDock: "Collapse agents dock",
+		expandDock: "Expand agents dock",
+		showIdle: "Show idle agents",
+		hideIdle: "Hide idle agents",
+		noAgents: "No active agents",
+		more: "Load more",
+		home: "Home",
+		settings: "Settings",
+		collapseRail: "Collapse sidebar",
+		expandRail: "Expand sidebar",
+		showContent: "Show content things",
+		showAllThings: "Show all things",
+		hideThings: "Hide things",
+		markWorking: "Working",
+		markDone: "Done (unread)",
+		markFailed: "Failed",
+		markFailedWhy: (why: string) => `Failed: ${why}`,
+		activeCountTip: (working: number, done: number) =>
+			[working > 0 ? `${working} working` : "", done > 0 ? `${done} done` : ""].filter(Boolean).join(", "),
+	},
+});

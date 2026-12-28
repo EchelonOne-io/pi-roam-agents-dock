@@ -1,0 +1,378 @@
+/* Pinned sidebar Agents Dock + built-in rail footer controls. Uses Elanor semantic tokens for light/dark themes. */
+
+.footWrap {
+	display: flex;
+	flex-direction: column;
+	inline-size: 100%;
+}
+
+/* ── Agents Dock ──────────────────────────────────────────────────────────── */
+
+.dock {
+	display: flex;
+	flex-direction: column;
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	padding-block: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-x-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.dockHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+	inline-size: 100%;
+	padding-block: var(--semantic-dimension-space-padding-xx-small);
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font-size: var(--semantic-typography-font-size-body-small, 0.8125rem);
+	font-weight: 500;
+	cursor: pointer;
+	text-align: start;
+}
+
+@media (hover: hover) {
+	.dockHeader:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+.dockHeader:focus-visible {
+	outline: 2px solid var(--semantic-color-border-focus, var(--semantic-color-text-brand));
+	outline-offset: -2px;
+}
+
+.dockTitle {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+}
+
+.dockCount {
+	color: var(--semantic-color-text-tertiary, var(--semantic-color-text-secondary));
+	font-variant-numeric: tabular-nums;
+	font-weight: 400;
+}
+
+.dockChevron {
+	display: inline-flex;
+	align-items: center;
+	color: var(--semantic-color-icon-secondary, var(--semantic-color-text-secondary));
+	transition: transform 140ms ease;
+}
+
+.dockChevron[data-open="true"] {
+	transform: rotate(90deg);
+}
+
+.dockBody {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	max-block-size: min(36vh, 18rem);
+	overflow-y: auto;
+	scrollbar-width: thin;
+}
+
+.group {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.groupHeader,
+.groupToggle {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.4rem;
+	padding-block: 0.18rem;
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+}
+
+.groupToggle {
+	inline-size: 100%;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	cursor: pointer;
+	text-align: start;
+	color: var(--semantic-color-text-secondary);
+}
+
+@media (hover: hover) {
+	.groupToggle:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+.groupToggle:focus-visible {
+	outline: 2px solid var(--semantic-color-border-focus, var(--semantic-color-text-brand));
+	outline-offset: -2px;
+}
+
+.groupLabelWrap {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+
+.groupLabelWorking {
+	color: var(--semantic-color-text-primary);
+}
+
+.groupLabelDone {
+	color: var(--semantic-color-text-brand, #5b9cf6);
+}
+
+.groupLabelFailed {
+	color: var(--semantic-color-text-danger, #ef4444);
+}
+
+.groupLabelIdle {
+	color: var(--semantic-color-text-secondary);
+	font-weight: 500;
+}
+
+.groupCount {
+	color: var(--semantic-color-text-tertiary, var(--semantic-color-text-secondary));
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+.list {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.agentRow {
+	display: flex;
+	align-items: center;
+	gap: 0.45rem;
+	inline-size: 100%;
+	padding-block: 0.3rem;
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font-size: 0.8125rem;
+	line-height: 1.3;
+	text-decoration: none;
+	cursor: pointer;
+	text-align: start;
+	min-inline-size: 0;
+}
+
+@media (hover: hover) {
+	.agentRow:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.agentRow:focus-visible {
+	outline: 2px solid var(--semantic-color-border-focus, var(--semantic-color-text-brand));
+	outline-offset: -2px;
+}
+
+.agentGlyph {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	inline-size: 1rem;
+	block-size: 1rem;
+	color: var(--semantic-color-icon-secondary, var(--semantic-color-text-secondary));
+}
+
+.agentNames {
+	display: flex;
+	align-items: baseline;
+	gap: 0.25rem;
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.parentName {
+	flex: 0 1 auto;
+	font-weight: 500;
+	color: var(--semantic-color-text-primary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.separator {
+	flex: none;
+	color: var(--semantic-color-text-tertiary, var(--semantic-color-text-secondary));
+}
+
+.sessionName {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.sessionNameSolo {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	font-weight: 500;
+	color: var(--semantic-color-text-primary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.agentMeta {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	flex: none;
+}
+
+.providerTag {
+	font-size: 0.7rem;
+	color: var(--semantic-color-text-tertiary, var(--semantic-color-text-secondary));
+	white-space: nowrap;
+}
+
+.timeAgo {
+	font-size: 0.72rem;
+	color: var(--semantic-color-text-tertiary, var(--semantic-color-text-secondary));
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.doneDot {
+	display: inline-block;
+	flex: none;
+	inline-size: 0.45rem;
+	block-size: 0.45rem;
+	border-radius: 999px;
+	background: var(--semantic-color-text-brand, #5b9cf6);
+}
+
+.workingMark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+}
+
+.moreButton {
+	align-self: flex-start;
+	margin-block-start: 0.1rem;
+	padding-block: 0.2rem;
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.75rem;
+	cursor: pointer;
+}
+
+@media (hover: hover) {
+	.moreButton:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+.emptyNote {
+	padding-block: 0.25rem;
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	font-size: 0.75rem;
+	color: var(--semantic-color-text-tertiary, var(--semantic-color-text-secondary));
+}
+
+/* ── Compact sidebar active badge ─────────────────────────────────────────── */
+
+.compactBadge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: var(--semantic-dimension-size-small, 2rem);
+	block-size: var(--semantic-dimension-size-small, 2rem);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-brand, #5b9cf6);
+	font-size: 0.75rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	gap: 2px;
+}
+
+/* ── Built-in rail footer bar ─────────────────────────────────────────────── */
+
+.railFoot {
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	padding-block-start: var(--semantic-dimension-space-padding-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.railFootCompact {
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+}
+
+.footMark,
+.collapse {
+	inline-size: var(--semantic-dimension-size-small);
+	block-size: var(--semantic-dimension-size-small);
+}
+
+.footMark {
+	display: grid;
+	place-items: center;
+	flex: none;
+	color: var(--semantic-color-icon-primary);
+}
+
+.footMark > svg {
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+}
+
+.collapse {
+	margin: 0;
+}
+
+.collapseExpanded {
+	margin-inline-start: calc(var(--semantic-dimension-space-gap-medium) - var(--semantic-dimension-space-gap-small));
+	margin-inline-end: auto;
+}
+
+.footMarkCompact {
+	margin-block-start: calc(var(--semantic-dimension-space-gap-medium) - var(--semantic-dimension-space-gap-small));
+}
+
+.inboxGlyph {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.inboxDot {
+	position: absolute;
+	inset-block-start: -2px;
+	inset-inline-end: -2px;
+	inline-size: 0.45rem;
+	block-size: 0.45rem;
+	border-radius: 999px;
+	background: var(--semantic-color-text-brand, #5b9cf6);
+}
