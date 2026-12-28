@@ -1,5 +1,14 @@
+## [0.2.0]
+
+### Added
+
+- Resizable Agents Dock height via top drag handle, keyboard arrows, and double-click reset (saved per device).
+- GitHub branch, pull request, and PR check status badges on Agents Dock cards.
+- Settle workflow with PR/Linear detection, Ready to settle section, auto-archive, git worktree/branch cleanup, and shared worktree / inactivity settlement guards.
+- Card-based dock layout with orbital working spinner and compact Failed/Idle pills.
+
 ## [0.1.0]
 
 ### Added
 
-- First version.
+- Initial release: pinned sidebar Agents Dock with live status and provider marks.
