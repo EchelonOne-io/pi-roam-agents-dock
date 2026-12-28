@@ -6,6 +6,8 @@ import {
 	BACKGROUND_CONTEXT,
 	bool,
 	defineFacet,
+	nullable,
+	num,
 	PI_WORKSPACE,
 	type SessionId,
 	sessionOf,
@@ -54,10 +56,14 @@ import { reasonOf, TimeAgo, useConversationLocation, useFailureWords } from "@ea
 import { type ComposerButtonProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
 import {
 	type ComponentType,
+	type CSSProperties,
+	type KeyboardEvent,
 	type MouseEvent,
+	type PointerEvent,
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -91,6 +97,100 @@ const FailedExpanded = agentsDockWeb.pageSlot("failed-expanded", {
 	initial: false,
 	stored: { version: 1, schema: bool() },
 });
+
+/** Custom height (px) for the Agents Dock body on this device (`null`: default auto-sized height). */
+const DockHeight = agentsDockWeb.pageSlot<number | null>("dock-height", {
+	initial: null,
+	stored: { version: 1, schema: nullable(num()) },
+});
+
+const MIN_DOCK_HEIGHT = 80;
+const DOCK_KEY_STEP = 16;
+const DOCK_KEY_STEP_LARGE = 48;
+
+function clampDockHeight(height: number): number {
+	const max =
+		typeof window === "undefined"
+			? Math.max(MIN_DOCK_HEIGHT, 640)
+			: Math.max(MIN_DOCK_HEIGHT, Math.round(window.innerHeight * 0.75));
+	return Math.max(MIN_DOCK_HEIGHT, Math.min(max, Math.round(height)));
+}
+
+/** Manages the Agents Dock body height via pointer drag, keyboard arrows, and double-click reset. */
+function useDockHeight(body: { readonly current: HTMLElement | null }, expanded: boolean) {
+	const [kept, keep] = usePageSlot(DockHeight);
+	const [dragged, setDragged] = useState<number | undefined>(undefined);
+	const [measured, setMeasured] = useState(0);
+
+	useLayoutEffect(() => {
+		const element = body.current;
+		if (expanded && element !== null) {
+			setMeasured(Math.round(element.getBoundingClientRect().height));
+		}
+	});
+
+	const onPointerDown = useCallback(
+		(event: PointerEvent<HTMLElement>) => {
+			const element = body.current;
+			if (event.button !== 0 || element === null) return;
+			event.preventDefault();
+			const handle = event.currentTarget;
+			handle.setPointerCapture(event.pointerId);
+			const fromY = event.clientY;
+			const startHeight = element.getBoundingClientRect().height;
+			let didMove = false;
+
+			const move = (moved: globalThis.PointerEvent) => {
+				if (!didMove && Math.abs(fromY - moved.clientY) < 2) return;
+				didMove = true;
+				setDragged(clampDockHeight(startHeight + (fromY - moved.clientY)));
+			};
+			const end = (ended: globalThis.PointerEvent) => {
+				handle.removeEventListener("pointermove", move);
+				handle.removeEventListener("pointerup", end);
+				handle.removeEventListener("pointercancel", end);
+				if (ended.type === "pointerup" && didMove) {
+					keep(clampDockHeight(startHeight + (fromY - ended.clientY)));
+				}
+				setDragged(undefined);
+			};
+			handle.addEventListener("pointermove", move);
+			handle.addEventListener("pointerup", end);
+			handle.addEventListener("pointercancel", end);
+		},
+		[body, keep],
+	);
+
+	const onKeyDown = useCallback(
+		(event: KeyboardEvent<HTMLElement>) => {
+			if (event.key === "Home") {
+				event.preventDefault();
+				keep(null);
+				return;
+			}
+			const stepSize = event.shiftKey ? DOCK_KEY_STEP_LARGE : DOCK_KEY_STEP;
+			const delta = event.key === "ArrowUp" ? stepSize : event.key === "ArrowDown" ? -stepSize : undefined;
+			const element = body.current;
+			if (delta === undefined || element === null) return;
+			event.preventDefault();
+			keep(clampDockHeight(element.getBoundingClientRect().height + delta));
+		},
+		[body, keep],
+	);
+
+	const onDoubleClick = useCallback(() => {
+		keep(null);
+	}, [keep]);
+
+	return {
+		height: dragged ?? kept ?? undefined,
+		measured,
+		resizing: dragged !== undefined,
+		onPointerDown,
+		onKeyDown,
+		onDoubleClick,
+	};
+}
 
 const DOCK_SCREEN = { screen: "brandon.agents-dock" } as const;
 
@@ -158,6 +258,8 @@ function AgentsDock({
 	const [expanded, setExpanded] = usePageSlot(DockExpanded);
 	const [idleOpen, setIdleOpen] = usePageSlot(IdleExpanded);
 	const [failedOpen, setFailedOpen] = usePageSlot(FailedExpanded);
+	const dockBodyRef = useRef<HTMLDivElement | null>(null);
+	const dockHeight = useDockHeight(dockBodyRef, expanded);
 	const [loadingMore, setLoadingMore] = useState(false);
 	const [statusMap, setStatusMap] = useState<ReadonlyMap<string, SessionSettleStatus>>(() => new Map());
 	const [scanningSettle, setScanningSettle] = useState(false);
@@ -315,7 +417,30 @@ function AgentsDock({
 	const hasPills = grouped.failed.length > 0 || idleUnsettled.length > 0;
 
 	return (
-		<section aria-label={t("dockHeading")} className={styles.dock} data-agents-dock="">
+		<section
+			aria-label={t("dockHeading")}
+			className={styles.dock}
+			data-agents-dock=""
+			data-resizing={dockHeight.resizing ? "true" : undefined}
+		>
+			{expanded ? (
+				// biome-ignore lint/a11y/useSemanticElements: a focusable separator is the ARIA pattern for a splitter; <hr> takes no focus.
+				<div
+					aria-label={t("resizeDock")}
+					aria-orientation="horizontal"
+					aria-valuemin={MIN_DOCK_HEIGHT}
+					aria-valuenow={dockHeight.measured}
+					className={styles.resizeHandle}
+					data-agents-dock-resizer=""
+					data-resizing={dockHeight.resizing ? "true" : undefined}
+					onDoubleClick={dockHeight.onDoubleClick}
+					onKeyDown={dockHeight.onKeyDown}
+					onPointerDown={dockHeight.onPointerDown}
+					role="separator"
+					tabIndex={0}
+					title={t("resizeDock")}
+				/>
+			) : null}
 			<button
 				aria-expanded={expanded}
 				aria-label={t(expanded ? "collapseDock" : "expandDock")}
@@ -334,7 +459,18 @@ function AgentsDock({
 			</button>
 
 			{expanded ? (
-				<div className={styles.dockBody} data-agents-dock-body="">
+				<div
+					className={
+						dockHeight.height === undefined ? styles.dockBody : `${styles.dockBody} ${styles.dockBodyResized}`
+					}
+					data-agents-dock-body=""
+					ref={dockBodyRef}
+					style={
+						dockHeight.height === undefined
+							? undefined
+							: ({ "--dock-body-height": `${dockHeight.height}px` } as CSSProperties)
+					}
+				>
 					{grouped.total === 0 ? <div className={styles.emptyNote}>{t("noAgents")}</div> : null}
 
 					{grouped.working.length > 0 ? (

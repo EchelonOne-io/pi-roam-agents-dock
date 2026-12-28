@@ -15,6 +15,7 @@ export const messages = agentsDockPlugin.messages({
 		collapsedHint: "collapsed",
 		collapseDock: "Collapse agents dock",
 		expandDock: "Expand agents dock",
+		resizeDock: "Resize agents dock (double-click to reset)",
 		showIdle: "Show idle agents",
 		hideIdle: "Hide idle agents",
 		showFailed: "Show failed agents",
