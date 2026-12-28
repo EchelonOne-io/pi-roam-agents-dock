@@ -110,6 +110,40 @@
 	color: #60a5fa;
 }
 
+.headingSettled {
+	color: #22c55e;
+}
+
+.settledHeaderRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.35rem;
+}
+
+.dockRefreshBtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0 0.35rem;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.75rem;
+	cursor: pointer;
+}
+
+.dockRefreshBtn:hover:not(:disabled) {
+	color: #22c55e;
+	background: color-mix(in srgb, #22c55e 12%, transparent);
+}
+
+.dockRefreshBtn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
 .headingFailed {
 	color: #f87171;
 }
@@ -162,6 +196,52 @@
 
 .agentCard[data-agent-status="failed"] {
 	border-color: color-mix(in srgb, #f87171 45%, var(--semantic-color-border-secondary));
+}
+
+.settledCardWrap {
+	display: flex;
+	align-items: stretch;
+	gap: 0.3rem;
+	min-inline-size: 0;
+}
+
+.settledCardWrap .agentCard {
+	flex: 1;
+	border-color: color-mix(in srgb, #22c55e 45%, var(--semantic-color-border-secondary));
+}
+
+.settledDot {
+	inline-size: 0.48rem;
+	block-size: 0.48rem;
+	border-radius: 999px;
+	background: #22c55e;
+	box-shadow: 0 0 0 2px color-mix(in srgb, #22c55e 22%, transparent);
+}
+
+.dockSettleBtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	padding: 0 0.55rem;
+	border: 1px solid color-mix(in srgb, #22c55e 50%, transparent);
+	border-radius: 9px;
+	background: color-mix(in srgb, #22c55e 16%, transparent);
+	color: #22c55e;
+	font-size: 0.7rem;
+	font-weight: 600;
+	cursor: pointer;
+	white-space: nowrap;
+	transition:
+		background-color 120ms ease,
+		border-color 120ms ease,
+		color 120ms ease;
+}
+
+.dockSettleBtn:hover {
+	background: #16a34a;
+	border-color: #16a34a;
+	color: #fff;
 }
 
 .agentCard:focus-visible {

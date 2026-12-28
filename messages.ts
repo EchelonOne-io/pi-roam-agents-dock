@@ -1,4 +1,4 @@
-// User-facing strings for the Agents Dock plugin.
+// User-facing strings for the Agents Dock + Settle plugin.
 
 import { agentsDockPlugin } from "./plugin.ts";
 
@@ -9,6 +9,7 @@ export const messages = agentsDockPlugin.messages({
 		activePill: (count: number) => `${count} active`,
 		workingHeading: (count: number) => `Working (${count})`,
 		doneHeading: (count: number) => `Done (${count})`,
+		readyToSettleHeading: (count: number) => `Ready to settle (${count})`,
 		failedHeading: (count: number) => `Failed (${count})`,
 		idleHeading: (count: number) => `Idle (${count})`,
 		collapsedHint: "collapsed",
@@ -33,5 +34,52 @@ export const messages = agentsDockPlugin.messages({
 		markFailedWhy: (why: string) => `Failed: ${why}`,
 		activeCountTip: (working: number, done: number) =>
 			[working > 0 ? `${working} working` : "", done > 0 ? `${done} done` : ""].filter(Boolean).join(", "),
+		// Settle copy
+		settleSection: "Settle",
+		settleSectionDesc:
+			"Archive conversations automatically or in one click when their GitHub PR is merged or Linear issue is closed.",
+		tickRead: "Read Settle settings and status",
+		tickAct: "Inspect and settle sessions",
+		tickConfigure: "Change Settle settings and Linear API key",
+		modeHeading: "Settle mode",
+		modeOneClick: "1-Click",
+		modeOneClickDesc: "Show settled sessions in Agents Dock, below the composer, and in the sidebar menu.",
+		modeAutoArchive: "Auto-archive",
+		modeAutoArchiveDesc:
+			"Automatically archive idle sessions as soon as their PR is merged or Linear issue is closed.",
+		triggersHeading: "Triggers",
+		triggerPrMerged: "GitHub PR merged (always on via gh CLI)",
+		triggerPrClosed: "Also settle when a PR is closed without merging",
+		gitCleanupHeading: "Git worktree & branch cleanup",
+		gitCleanupDesc:
+			"Choose what happens to git worktrees and local branches during auto-archive (1-click lets you pick each time).",
+		autoRemoveWorktree: "Remove git worktree on auto-archive (only when working tree is clean)",
+		autoDeleteBranch: "Delete local branch on auto-archive (never deletes main/master)",
+		pollIntervalLabel: "Check interval",
+		linearHeading: "Linear integration",
+		linearConnected: "Linear API key saved on server",
+		linearNotConnected:
+			"Add a Linear personal API key to detect closed/completed issues from branch or session names.",
+		linearPlaceholder: "lin_api_...",
+		saveKey: "Save key",
+		clearKey: "Clear key",
+		scanHeading: "Ready to settle",
+		scanNow: "Scan sessions",
+		scanning: "Scanning…",
+		noSettledSessions: "No active sessions have a merged PR or closed Linear issue right now.",
+		historyHeading: "Recently settled",
+		clearHistory: "Clear",
+		noHistory: "No sessions settled yet.",
+		settleButton: "Settle",
+		settleConfirm: "Settle & Archive",
+		settling: "Settling…",
+		cancel: "Cancel",
+		close: "Close",
+		removeWorktreeLabel: "Remove git worktree",
+		deleteBranchLabel: (branch: string) => `Delete local branch ${branch}`,
+		forceCleanLabel: "Force cleanup (discard uncommitted changes)",
+		dirtyWarning: (count: number) =>
+			`${count} uncommitted ${count === 1 ? "change" : "changes"} in this folder. Cleanup is unchecked by default.`,
+		railActionTitle: "Settle & Archive…",
 	},
 });

@@ -2,15 +2,33 @@
 // bottom of the sidebar (above the standard Pi/Collapse/Inbox/Things/Settings footer bar).
 
 import { IconButton, type IconButtonProps, Sidebar, Stack, Tooltip } from "@earendil-works/elanor-react";
-import { bool, defineFacet, PI_WORKSPACE, sessionOf, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ConversationChoice, ROOT_MAIN, type SessionSummary } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	BACKGROUND_CONTEXT,
+	bool,
+	defineFacet,
+	PI_WORKSPACE,
+	type SessionId,
+	sessionOf,
+	type ThingId,
+	Translations,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import {
+	ConversationChoice,
+	ROOT_MAIN,
+	type SessionSummary,
+	SessionWorkspace,
+} from "@earendil-works/pi-roam/v1/sessions";
+import {
+	ArchiveIcon,
+	CheckIcon,
 	Components,
 	componentOf,
 	DockToRightIcon,
 	homePath,
 	InboxIcon,
 	PiMark,
+	pageHold,
 	preHoldLocate,
 	SettingsIcon,
 	useHeld,
@@ -21,17 +39,38 @@ import {
 	usePreHold,
 	useSelection,
 	useTargetNames,
+	useWorkspace,
 	plugin as webPlugin,
 } from "@earendil-works/pi-roam/v1/web";
-import { type RailFootModel, RailFootView } from "@earendil-works/pi-roam/v1/web/coding";
+import {
+	CodingRailActions,
+	type RailAction,
+	type RailFootModel,
+	RailFootView,
+} from "@earendil-works/pi-roam/v1/web/coding";
+import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ProviderMark } from "@earendil-works/pi-roam/v1/web/providers";
-import { reasonOf, TimeAgo, useFailureWords } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComponentType, type MouseEvent, type ReactNode, useCallback, useMemo, useState } from "react";
-import { AllAgentSessions } from "./contract.ts";
+import { reasonOf, TimeAgo, useConversationLocation, useFailureWords } from "@earendil-works/pi-roam/v1/web/sessions";
+import { type ComposerButtonProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+	type ComponentType,
+	type MouseEvent,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { AllAgentSessions, type SessionSettleStatus } from "./contract.ts";
 import styles from "./dock.module.css";
 import { formatProviderLabel, type GroupedSessions, groupSessions, type SessionListRow } from "./grouping.ts";
 import { messages } from "./messages.ts";
 import { agentsDockPlugin } from "./plugin.ts";
+import settleStyles from "./settle.module.css";
+import { SettleModal } from "./settle-modal.tsx";
+import { SettleSection } from "./settle-section.tsx";
+import { useSettleConfig } from "./use-settle-config.ts";
 
 const agentsDockWeb = webPlugin(agentsDockPlugin.name);
 
@@ -120,6 +159,97 @@ function AgentsDock({
 	const [idleOpen, setIdleOpen] = usePageSlot(IdleExpanded);
 	const [failedOpen, setFailedOpen] = usePageSlot(FailedExpanded);
 	const [loadingMore, setLoadingMore] = useState(false);
+	const [settledMap, setSettledMap] = useState<ReadonlyMap<string, SessionSettleStatus>>(() => new Map());
+	const [scanningSettle, setScanningSettle] = useState(false);
+	const [settleModalTarget, setSettleModalTarget] = useState<SessionSettleStatus | null>(null);
+
+	const configHold = useSettleConfig();
+	const settleMode = configHold.kind === "ready" ? configHold.held.data.mode : "one-click";
+	const pollSec = configHold.kind === "ready" ? configHold.held.data.pollIntervalSec : 60;
+	const linearConfigured = configHold.kind === "ready" ? configHold.held.data.linearConfigured : false;
+	const settleOnPrClosed = configHold.kind === "ready" ? configHold.held.data.settleOnPrClosed : false;
+	const settleAct = configHold.kind === "ready" ? configHold.held.can.act : undefined;
+	const settleReady = settleAct !== undefined;
+
+	const settleActRef = useRef(settleAct);
+	settleActRef.current = settleAct;
+	const settleModeRef = useRef(settleMode);
+	settleModeRef.current = settleMode;
+
+	const allRows = useMemo(() => [...grouped.working, ...grouped.done, ...grouped.failed, ...grouped.idle], [grouped]);
+	const allRowsRef = useRef<readonly SessionListRow[]>(allRows);
+	allRowsRef.current = allRows;
+	const inFlightRef = useRef(false);
+
+	const triggerSettleScan = useCallback((forceRefresh = false) => {
+		const act = settleActRef.current;
+		if (!act || inFlightRef.current) return;
+		const currentRows = allRowsRef.current;
+		if (currentRows.length === 0) {
+			setSettledMap(new Map());
+			return;
+		}
+		inFlightRef.current = true;
+		setScanningSettle(true);
+		const inputs = currentRows.slice(0, 35).map((row) => {
+			const summary = row.summary as SessionSummary | undefined;
+			return {
+				session: row.row,
+				sessionName: row.name,
+				working: summary?.run === "busy",
+			};
+		});
+		void act
+			.scanSessions(
+				{
+					sessions: inputs,
+					forceRefresh,
+					allowAutoArchive: settleModeRef.current === "auto-archive",
+				},
+				BACKGROUND_CONTEXT,
+			)
+			.then((res) => {
+				const next = new Map<string, SessionSettleStatus>();
+				for (const item of res.statuses) {
+					if (item.settled) next.set(item.session, item);
+				}
+				setSettledMap(next);
+			})
+			.catch(() => {})
+			.finally(() => {
+				inFlightRef.current = false;
+				setScanningSettle(false);
+			});
+	}, []);
+
+	// Run immediately when Settle config + sessions become ready, and whenever config settings change.
+	const rowCount = allRows.length;
+	useEffect(() => {
+		void linearConfigured;
+		void settleMode;
+		void settleOnPrClosed;
+		if (!settleReady || rowCount === 0) return;
+		triggerSettleScan(false);
+		const timer = setInterval(() => triggerSettleScan(false), Math.max(15, pollSec) * 1000);
+		return () => {
+			clearInterval(timer);
+		};
+	}, [linearConfigured, pollSec, rowCount, settleMode, settleOnPrClosed, settleReady, triggerSettleScan]);
+
+	const readyToSettle = useMemo(
+		() =>
+			allRows
+				.map((row) => ({ row, status: settledMap.get(row.row) }))
+				.filter(
+					(entry): entry is { row: SessionListRow; status: SessionSettleStatus } => entry.status !== undefined,
+				),
+		[allRows, settledMap],
+	);
+
+	const idleUnsettled = useMemo(
+		() => grouped.idle.filter((row) => !settledMap.has(row.row)),
+		[grouped.idle, settledMap],
+	);
 
 	const activeCount = grouped.working.length + grouped.done.length;
 
@@ -130,8 +260,9 @@ function AgentsDock({
 		const list = [
 			...grouped.working,
 			...grouped.done,
+			...readyToSettle.map((item) => item.row),
 			...(failedOpen ? grouped.failed : EMPTY_ROWS),
-			...(idleOpen ? grouped.idle : EMPTY_ROWS),
+			...(idleOpen ? idleUnsettled : EMPTY_ROWS),
 		];
 		for (const row of list) {
 			if (row.parent !== PI_WORKSPACE && !seen.has(row.parent)) {
@@ -140,7 +271,7 @@ function AgentsDock({
 			}
 		}
 		return out;
-	}, [grouped, failedOpen, idleOpen]);
+	}, [grouped, readyToSettle, failedOpen, idleOpen, idleUnsettled]);
 
 	const targetNames = useTargetNames({ workspaces: parentIds });
 
@@ -153,7 +284,7 @@ function AgentsDock({
 		});
 	}, [more, loadingMore]);
 
-	const hasPills = grouped.failed.length > 0 || grouped.idle.length > 0;
+	const hasPills = grouped.failed.length > 0 || idleUnsettled.length > 0;
 
 	return (
 		<section aria-label={t("dockHeading")} className={styles.dock} data-agents-dock="">
@@ -216,6 +347,49 @@ function AgentsDock({
 						</div>
 					) : null}
 
+					<div className={styles.group} data-agents-group="settled">
+						<div className={styles.settledHeaderRow}>
+							<div className={`${styles.groupHeading} ${styles.headingSettled}`}>
+								{t("readyToSettleHeading", readyToSettle.length)}
+							</div>
+							{settleReady ? (
+								<button
+									className={styles.dockRefreshBtn}
+									disabled={scanningSettle}
+									onClick={() => triggerSettleScan(true)}
+									title={scanningSettle ? t("scanning") : t("scanNow")}
+									type="button"
+								>
+									{scanningSettle ? "…" : "↻"}
+								</button>
+							) : null}
+						</div>
+						{readyToSettle.length > 0 ? (
+							<ul className={styles.list}>
+								{readyToSettle.map(({ row, status }) => (
+									<AgentCard
+										frame={frame}
+										key={row.row}
+										parentName={status.reasons[0] ?? targetNames.workspaces.get(row.parent)?.name}
+										row={row}
+										settleAction={
+											<button
+												className={styles.dockSettleBtn}
+												data-agents-dock-settle=""
+												onClick={() => setSettleModalTarget(status)}
+												title={`${status.reasons.join(" · ")} — ${t("settleConfirm")}`}
+												type="button"
+											>
+												<ArchiveIcon size={13} />
+											</button>
+										}
+										status="settled"
+									/>
+								))}
+							</ul>
+						) : null}
+					</div>
+
 					{hasPills ? (
 						<div className={styles.pillsRow}>
 							{grouped.failed.length > 0 ? (
@@ -231,7 +405,7 @@ function AgentsDock({
 									<span>{t("failedHeading", grouped.failed.length)}</span>
 								</button>
 							) : null}
-							{grouped.idle.length > 0 ? (
+							{idleUnsettled.length > 0 ? (
 								<button
 									aria-expanded={idleOpen}
 									aria-label={t(idleOpen ? "hideIdle" : "showIdle")}
@@ -247,7 +421,7 @@ function AgentsDock({
 									>
 										<CaretIcon />
 									</span>
-									<span className={styles.idlePillLabel}>{t("idleHeading", grouped.idle.length)}</span>
+									<span className={styles.idlePillLabel}>{t("idleHeading", idleUnsettled.length)}</span>
 									{!idleOpen ? <span className={styles.idlePillHint}>· {t("collapsedHint")}</span> : null}
 								</button>
 							) : null}
@@ -270,10 +444,10 @@ function AgentsDock({
 						</div>
 					) : null}
 
-					{idleOpen && grouped.idle.length > 0 ? (
+					{idleOpen && idleUnsettled.length > 0 ? (
 						<div className={styles.group} data-agents-group="idle">
 							<ul className={styles.list}>
-								{grouped.idle.map((row) => (
+								{idleUnsettled.map((row) => (
 									<AgentCard
 										frame={frame}
 										key={row.row}
@@ -293,6 +467,22 @@ function AgentsDock({
 					) : null}
 				</div>
 			) : null}
+			{settleModalTarget ? (
+				<SettleModal
+					folder={settleModalTarget.folder}
+					initialStatus={settleModalTarget}
+					onClose={() => setSettleModalTarget(null)}
+					onSettled={() => {
+						setSettledMap((prev) => {
+							const next = new Map(prev);
+							next.delete(settleModalTarget.session);
+							return next;
+						});
+					}}
+					session={settleModalTarget.session}
+					sessionName={settleModalTarget.sessionName}
+				/>
+			) : null}
 		</section>
 	);
 }
@@ -306,11 +496,13 @@ function AgentCard({
 	parentName,
 	status,
 	frame,
+	settleAction,
 }: {
 	readonly row: SessionListRow;
 	readonly parentName: string | undefined;
-	readonly status: "working" | "unread" | "failed" | "idle";
+	readonly status: "working" | "unread" | "failed" | "idle" | "settled";
 	readonly frame: RailFootModel["frame"];
+	readonly settleAction?: ReactNode;
 }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
@@ -369,7 +561,7 @@ function AgentCard({
 	const isCurrent = typeof window !== "undefined" && window.location.pathname.includes(row.row);
 
 	return (
-		<li>
+		<li className={settleAction ? styles.settledCardWrap : undefined}>
 			<button
 				className={styles.agentCard}
 				data-agent-provider={providerLabel}
@@ -386,6 +578,8 @@ function AgentCard({
 						<OrbitSpinner />
 					) : status === "unread" ? (
 						<span className={styles.doneDot} />
+					) : status === "settled" ? (
+						<span className={styles.settledDot} />
 					) : status === "failed" ? (
 						<span className={styles.failedDot} />
 					) : (
@@ -410,6 +604,7 @@ function AgentCard({
 					) : null}
 				</span>
 			</button>
+			{settleAction}
 		</li>
 	);
 }
@@ -598,6 +793,130 @@ function CaretIcon() {
 	);
 }
 
+type PendingSettleModal = {
+	readonly session: string;
+	readonly sessionName: string;
+};
+
+let openRailSettleModal: ((target: PendingSettleModal) => void) | null = null;
+
+const SETTLE_RAIL_ACTION: RailAction = {
+	id: agentsDockPlugin.id("rail-settle"),
+	title: messages.message("railActionTitle"),
+	order: 85,
+	appliesTo: (row) => row.kind === "workspace" && row.workspaceKind === SessionWorkspace.name,
+	run: async (row) => {
+		if (row.kind !== "workspace") return;
+		openRailSettleModal?.({ session: row.workspace, sessionName: row.name });
+	},
+};
+
+const WS_INFO_READ = ["info"] as const;
+
+function ComposerSettleBanner({ where }: ComposerButtonProps) {
+	if (!where.session) return null;
+	return <ComposerSettleBannerInner session={where.session} />;
+}
+
+function ComposerSettleBannerInner({ session }: { readonly session: SessionId }) {
+	const { t } = useMessages(messages);
+	const configHold = useSettleConfig();
+	const wsHold = useWorkspace(session, WS_INFO_READ);
+	const locHold = useConversationLocation(session, undefined);
+	const [status, setStatus] = useState<SessionSettleStatus | null>(null);
+	const [modalOpen, setModalOpen] = useState(false);
+
+	const read = configHold.kind === "ready" ? configHold.held.can.read : undefined;
+	const pollSec = configHold.kind === "ready" ? configHold.held.data.pollIntervalSec : 60;
+	const sessionName = wsHold.kind === "ready" ? wsHold.held.data.info.name : "";
+	const folder = locHold.kind === "ready" ? (locHold.chosen?.folder ?? "") : "";
+
+	useEffect(() => {
+		if (!read) {
+			setStatus(null);
+			return;
+		}
+		let cancelled = false;
+		const check = () => {
+			void read
+				.inspectSession(
+					{
+						session,
+						...(sessionName ? { sessionName } : {}),
+						...(folder ? { folder } : {}),
+					},
+					BACKGROUND_CONTEXT,
+				)
+				.then((res) => {
+					if (!cancelled) setStatus(res);
+				})
+				.catch(() => {});
+		};
+		check();
+		const timer = setInterval(check, Math.max(15, pollSec) * 1000);
+		return () => {
+			cancelled = true;
+			clearInterval(timer);
+		};
+	}, [folder, pollSec, read, session, sessionName]);
+
+	if (!status || !status.settled) return null;
+
+	return (
+		<>
+			<div className={settleStyles.composerBar} data-settle-composer-bar="">
+				<span className={settleStyles.composerBarInfo}>
+					<CheckIcon size={13} />
+					<span>{status.reasons.join(" · ")}</span>
+				</span>
+				<button
+					className={`${settleStyles.btn} ${settleStyles.btnPrimary}`}
+					onClick={() => setModalOpen(true)}
+					type="button"
+				>
+					<ArchiveIcon size={13} />
+					<span>{t("settleConfirm")}</span>
+				</button>
+			</div>
+			{modalOpen ? (
+				<SettleModal
+					folder={folder || status.folder}
+					initialStatus={status}
+					onClose={() => setModalOpen(false)}
+					session={session}
+					sessionName={sessionName || status.sessionName}
+				/>
+			) : null}
+		</>
+	);
+}
+
+function SettleRailModalHost() {
+	const [target, setTarget] = useState<PendingSettleModal | null>(null);
+	useEffect(() => {
+		openRailSettleModal = (next) => setTarget(next);
+		return () => {
+			if (openRailSettleModal !== null) openRailSettleModal = null;
+		};
+	}, []);
+	if (!target) return null;
+	return <SettleModal onClose={() => setTarget(null)} session={target.session} sessionName={target.sessionName} />;
+}
+
 export default defineFacet((_host, self) => {
+	self.contribute(Translations, messages.translations);
 	self.contribute(Components, [componentOf(RailFootView, AgentsRailFoot, { replaces: true })]);
+	preferenceSection(self, {
+		name: "settle",
+		title: messages.message("settleSection"),
+		icon: ArchiveIcon,
+		component: SettleSection,
+	});
+	composerPart(self, {
+		slot: "below",
+		part: agentsDockPlugin.id("composer-settle-banner"),
+		component: ComposerSettleBanner,
+	});
+	self.contribute(CodingRailActions, [SETTLE_RAIL_ACTION]);
+	pageHold(self, SettleRailModalHost);
 });
