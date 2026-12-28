@@ -1,5 +1,5 @@
-// Web facet for Agents Dock: replaces the coding app's RailFootView to pin a live Active Agents dock at the bottom of
-// the sidebar (above the standard Pi/Collapse/Inbox/Things/Settings footer bar), inspired by Herdr.
+// Web facet for Agents Dock: replaces the coding app's RailFootView to pin a live Active Agents dock card at the
+// bottom of the sidebar (above the standard Pi/Collapse/Inbox/Things/Settings footer bar).
 
 import { IconButton, type IconButtonProps, Sidebar, Stack, Tooltip } from "@earendil-works/elanor-react";
 import { bool, defineFacet, PI_WORKSPACE, sessionOf, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
@@ -25,8 +25,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type RailFootModel, RailFootView } from "@earendil-works/pi-roam/v1/web/coding";
 import { ProviderMark } from "@earendil-works/pi-roam/v1/web/providers";
-import { reasonOf, SessionMark, TimeAgo, useFailureWords } from "@earendil-works/pi-roam/v1/web/sessions";
-import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
+import { reasonOf, TimeAgo, useFailureWords } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComponentType, type MouseEvent, type ReactNode, useCallback, useMemo, useState } from "react";
 import { AllAgentSessions } from "./contract.ts";
 import styles from "./dock.module.css";
@@ -42,8 +41,14 @@ const DockExpanded = agentsDockWeb.pageSlot("dock-expanded", {
 	stored: { version: 1, schema: bool() },
 });
 
-/** Whether the Idle group inside the dock is expanded on this device (collapsed by default, like Herdr). */
+/** Whether the Idle group inside the dock is expanded on this device (collapsed by default). */
 const IdleExpanded = agentsDockWeb.pageSlot("idle-expanded", {
+	initial: false,
+	stored: { version: 1, schema: bool() },
+});
+
+/** Whether the Failed group inside the dock is expanded on this device (compact red pill by default). */
+const FailedExpanded = agentsDockWeb.pageSlot("failed-expanded", {
 	initial: false,
 	stored: { version: 1, schema: bool() },
 });
@@ -86,7 +91,7 @@ function CompactAgentsBadge({ working, done }: { readonly working: number; reado
 			<Tooltip.Trigger
 				render={
 					<output aria-label={tip} className={styles.compactBadge} data-agents-dock-compact-badge="">
-						{working > 0 ? <WorkingMark working /> : <span aria-hidden="true" className={styles.doneDot} />}
+						{working > 0 ? <OrbitSpinner /> : <span aria-hidden="true" className={styles.doneDot} />}
 						<span>{active}</span>
 					</output>
 				}
@@ -100,7 +105,7 @@ function CompactAgentsBadge({ working, done }: { readonly working: number; reado
 	);
 }
 
-/** Pinned Agents Dock panel (Working, Done, Failed, Idle). */
+/** Pinned Agents Dock card (Working, Done, compact Failed & Idle pills). */
 function AgentsDock({
 	grouped,
 	frame,
@@ -113,13 +118,21 @@ function AgentsDock({
 	const { t } = useMessages(messages);
 	const [expanded, setExpanded] = usePageSlot(DockExpanded);
 	const [idleOpen, setIdleOpen] = usePageSlot(IdleExpanded);
+	const [failedOpen, setFailedOpen] = usePageSlot(FailedExpanded);
 	const [loadingMore, setLoadingMore] = useState(false);
 
-	// Resolve parent workspace names in a single batched live hold.
+	const activeCount = grouped.working.length + grouped.done.length;
+
+	// Resolve parent workspace names in a single batched live hold for visible cards.
 	const parentIds = useMemo(() => {
 		const seen = new Set<WorkspaceId>();
 		const out: WorkspaceId[] = [];
-		const list = [...grouped.working, ...grouped.done, ...grouped.failed, ...(idleOpen ? grouped.idle : EMPTY_ROWS)];
+		const list = [
+			...grouped.working,
+			...grouped.done,
+			...(failedOpen ? grouped.failed : EMPTY_ROWS),
+			...(idleOpen ? grouped.idle : EMPTY_ROWS),
+		];
 		for (const row of list) {
 			if (row.parent !== PI_WORKSPACE && !seen.has(row.parent)) {
 				seen.add(row.parent);
@@ -127,7 +140,7 @@ function AgentsDock({
 			}
 		}
 		return out;
-	}, [grouped, idleOpen]);
+	}, [grouped, failedOpen, idleOpen]);
 
 	const targetNames = useTargetNames({ workspaces: parentIds });
 
@@ -140,8 +153,10 @@ function AgentsDock({
 		});
 	}, [more, loadingMore]);
 
+	const hasPills = grouped.failed.length > 0 || grouped.idle.length > 0;
+
 	return (
-		<section aria-label={t("agents")} className={styles.dock} data-agents-dock="">
+		<section aria-label={t("dockHeading")} className={styles.dock} data-agents-dock="">
 			<button
 				aria-expanded={expanded}
 				aria-label={t(expanded ? "collapseDock" : "expandDock")}
@@ -150,14 +165,12 @@ function AgentsDock({
 				onClick={() => setExpanded(!expanded)}
 				type="button"
 			>
-				<span className={styles.dockTitle}>
-					<span>{t("agents")}</span>
-					<span className={styles.dockCount} data-agents-dock-count="">
-						{grouped.total}
-					</span>
-				</span>
-				<span aria-hidden="true" className={styles.dockChevron} data-open={expanded ? "true" : "false"}>
-					<ChevronIcon />
+				<span className={styles.dockTitleText}>{t("dockHeading")}</span>
+				<span
+					className={activeCount > 0 ? styles.activePill : `${styles.activePill} ${styles.activePillMuted}`}
+					data-agents-dock-count=""
+				>
+					{t("activePill", activeCount)}
 				</span>
 			</button>
 
@@ -167,15 +180,12 @@ function AgentsDock({
 
 					{grouped.working.length > 0 ? (
 						<div className={styles.group} data-agents-group="working">
-							<div className={styles.groupHeader}>
-								<span className={styles.groupLabelWrap}>
-									<span className={styles.groupLabelWorking}>{t("working")}</span>
-									<span className={styles.groupCount}>{grouped.working.length}</span>
-								</span>
+							<div className={`${styles.groupHeading} ${styles.headingWorking}`}>
+								{t("workingHeading", grouped.working.length)}
 							</div>
 							<ul className={styles.list}>
 								{grouped.working.map((row) => (
-									<AgentRow
+									<AgentCard
 										frame={frame}
 										key={row.row}
 										parentName={targetNames.workspaces.get(row.parent)?.name}
@@ -189,15 +199,12 @@ function AgentsDock({
 
 					{grouped.done.length > 0 ? (
 						<div className={styles.group} data-agents-group="done">
-							<div className={styles.groupHeader}>
-								<span className={styles.groupLabelWrap}>
-									<span className={styles.groupLabelDone}>{t("done")}</span>
-									<span className={styles.groupCount}>{grouped.done.length}</span>
-								</span>
+							<div className={`${styles.groupHeading} ${styles.headingDone}`}>
+								{t("doneHeading", grouped.done.length)}
 							</div>
 							<ul className={styles.list}>
 								{grouped.done.map((row) => (
-									<AgentRow
+									<AgentCard
 										frame={frame}
 										key={row.row}
 										parentName={targetNames.workspaces.get(row.parent)?.name}
@@ -209,17 +216,49 @@ function AgentsDock({
 						</div>
 					) : null}
 
-					{grouped.failed.length > 0 ? (
+					{hasPills ? (
+						<div className={styles.pillsRow}>
+							{grouped.failed.length > 0 ? (
+								<button
+									aria-expanded={failedOpen}
+									aria-label={t(failedOpen ? "hideFailed" : "showFailed")}
+									className={styles.failedPill}
+									data-agents-failed-toggle=""
+									onClick={() => setFailedOpen(!failedOpen)}
+									type="button"
+								>
+									<span aria-hidden="true" className={styles.failedDot} />
+									<span>{t("failedHeading", grouped.failed.length)}</span>
+								</button>
+							) : null}
+							{grouped.idle.length > 0 ? (
+								<button
+									aria-expanded={idleOpen}
+									aria-label={t(idleOpen ? "hideIdle" : "showIdle")}
+									className={styles.idlePill}
+									data-agents-idle-toggle=""
+									onClick={() => setIdleOpen(!idleOpen)}
+									type="button"
+								>
+									<span
+										aria-hidden="true"
+										className={styles.pillCaret}
+										data-open={idleOpen ? "true" : "false"}
+									>
+										<CaretIcon />
+									</span>
+									<span className={styles.idlePillLabel}>{t("idleHeading", grouped.idle.length)}</span>
+									{!idleOpen ? <span className={styles.idlePillHint}>· {t("collapsedHint")}</span> : null}
+								</button>
+							) : null}
+						</div>
+					) : null}
+
+					{failedOpen && grouped.failed.length > 0 ? (
 						<div className={styles.group} data-agents-group="failed">
-							<div className={styles.groupHeader}>
-								<span className={styles.groupLabelWrap}>
-									<span className={styles.groupLabelFailed}>{t("failed")}</span>
-									<span className={styles.groupCount}>{grouped.failed.length}</span>
-								</span>
-							</div>
 							<ul className={styles.list}>
 								{grouped.failed.map((row) => (
-									<AgentRow
+									<AgentCard
 										frame={frame}
 										key={row.row}
 										parentName={targetNames.workspaces.get(row.parent)?.name}
@@ -231,41 +270,23 @@ function AgentsDock({
 						</div>
 					) : null}
 
-					{grouped.idle.length > 0 ? (
+					{idleOpen && grouped.idle.length > 0 ? (
 						<div className={styles.group} data-agents-group="idle">
-							<button
-								aria-expanded={idleOpen}
-								aria-label={t(idleOpen ? "hideIdle" : "showIdle")}
-								className={styles.groupToggle}
-								data-agents-idle-toggle=""
-								onClick={() => setIdleOpen(!idleOpen)}
-								type="button"
-							>
-								<span className={styles.groupLabelWrap}>
-									<span className={styles.groupLabelIdle}>{t("idle")}</span>
-									<span className={styles.groupCount}>{grouped.idle.length}</span>
-								</span>
-								<span aria-hidden="true" className={styles.dockChevron} data-open={idleOpen ? "true" : "false"}>
-									<ChevronIcon />
-								</span>
-							</button>
-							{idleOpen ? (
-								<ul className={styles.list}>
-									{grouped.idle.map((row) => (
-										<AgentRow
-											frame={frame}
-											key={row.row}
-											parentName={targetNames.workspaces.get(row.parent)?.name}
-											row={row}
-											status="idle"
-										/>
-									))}
-								</ul>
-							) : null}
+							<ul className={styles.list}>
+								{grouped.idle.map((row) => (
+									<AgentCard
+										frame={frame}
+										key={row.row}
+										parentName={targetNames.workspaces.get(row.parent)?.name}
+										row={row}
+										status="idle"
+									/>
+								))}
+							</ul>
 						</div>
 					) : null}
 
-					{more ? (
+					{more && (idleOpen || failedOpen) ? (
 						<button className={styles.moreButton} disabled={loadingMore} onClick={handleMore} type="button">
 							{t("more")}
 						</button>
@@ -279,8 +300,8 @@ function AgentsDock({
 const MODEL_READ = ["model"] as const;
 const EMPTY_THINGS: readonly ThingId[] = [];
 
-/** One clickable session row in the Agents Dock. */
-function AgentRow({
+/** One two-line clickable session card in the Agents Dock. */
+function AgentCard({
 	row,
 	parentName,
 	status,
@@ -328,7 +349,10 @@ function AgentRow({
 		preHoldLocate(preHold, target);
 	}, [preHold, target]);
 
-	const title = parentName ? `${parentName} · ${row.name}` : row.name;
+	const subtitleParts = [parentName, providerLabel].filter(Boolean);
+	const subtitle = subtitleParts.join(" · ");
+
+	const title = parentName ? `${row.name} (${parentName})` : row.name;
 	const modelTip = model?.model ? (providerLabel ? `${providerLabel} (${model.model})` : model.model) : providerLabel;
 	const statusTip =
 		status === "working"
@@ -342,53 +366,64 @@ function AgentRow({
 					: undefined;
 	const tooltipParts = [title, modelTip, statusTip].filter(Boolean).join(" — ");
 
+	const isCurrent = typeof window !== "undefined" && window.location.pathname.includes(row.row);
+
 	return (
 		<li>
 			<button
-				className={styles.agentRow}
+				className={styles.agentCard}
 				data-agent-provider={providerLabel}
 				data-agent-row={row.row}
 				data-agent-status={status}
+				data-current={isCurrent ? "true" : undefined}
 				onClick={open}
 				onPointerDown={onPointerDown}
 				title={tooltipParts}
 				type="button"
 			>
-				<span aria-hidden="true" className={styles.agentGlyph}>
-					{providerThing ? (
-						<ProviderMark kind={providerThing.kind} name={providerThing.name} size="14px" />
-					) : (
-						<AgentGlyph />
-					)}
-				</span>
-				<span className={styles.agentNames}>
-					{parentName ? (
-						<>
-							<span className={styles.parentName}>{parentName}</span>
-							<span aria-hidden="true" className={styles.separator}>
-								·
-							</span>
-							<span className={styles.sessionName}>{row.name}</span>
-						</>
-					) : (
-						<span className={styles.sessionNameSolo}>{row.name}</span>
-					)}
-				</span>
-				<span className={styles.agentMeta}>
-					{providerLabel ? <span className={styles.providerTag}>{providerLabel}</span> : null}
-					<TimeAgo at={row.touchedAt} className={styles.timeAgo} />
+				<span aria-hidden="true" className={styles.statusIcon}>
 					{status === "working" ? (
-						<span aria-label={t("markWorking")} className={styles.workingMark} role="img">
-							<WorkingMark working />
-						</span>
+						<OrbitSpinner />
 					) : status === "unread" ? (
-						<span aria-label={t("markDone")} className={styles.doneDot} role="img" />
+						<span className={styles.doneDot} />
 					) : status === "failed" ? (
-						<SessionMark reason={reason} status="failed" />
+						<span className={styles.failedDot} />
+					) : (
+						<span className={styles.idleDot} />
+					)}
+				</span>
+
+				<span className={styles.cardContent}>
+					<span className={styles.cardTopRow}>
+						<span className={styles.sessionTitle}>{row.name}</span>
+						<TimeAgo at={row.touchedAt} className={styles.timeAgo} />
+					</span>
+					{subtitle || providerThing ? (
+						<span className={styles.cardSubRow}>
+							{providerThing ? (
+								<span aria-hidden="true" className={styles.providerMarkWrap}>
+									<ProviderMark kind={providerThing.kind} name={providerThing.name} size="12px" />
+								</span>
+							) : null}
+							{subtitle ? <span className={styles.subText}>{subtitle}</span> : null}
+						</span>
 					) : null}
 				</span>
 			</button>
 		</li>
+	);
+}
+
+/** Green orbital ring + center dot spinner matching the Agents Dock working state. */
+function OrbitSpinner() {
+	return (
+		<svg aria-hidden="true" className={styles.orbitSpinner} fill="none" viewBox="0 0 20 20">
+			<circle cx="10" cy="10" fill="currentColor" r="3.4" />
+			<g className={styles.orbitRing}>
+				<path d="M10 3.2A6.8 6.8 0 0 0 3.2 10" stroke="currentColor" strokeLinecap="round" strokeWidth="1.7" />
+				<path d="M16.8 10A6.8 6.8 0 0 1 10 16.8" stroke="currentColor" strokeLinecap="round" strokeWidth="1.7" />
+			</g>
+		</svg>
 	);
 }
 
@@ -555,26 +590,10 @@ function layers(path: string): ComponentType {
 	};
 }
 
-function ChevronIcon() {
+function CaretIcon() {
 	return (
-		<svg aria-hidden="true" fill="none" height={14} viewBox="0 0 16 16" width={14}>
-			<path
-				d="M6 3.5L10.5 8L6 12.5"
-				stroke="currentColor"
-				strokeLinecap="round"
-				strokeLinejoin="round"
-				strokeWidth="1.5"
-			/>
-		</svg>
-	);
-}
-
-function AgentGlyph() {
-	return (
-		<svg aria-hidden="true" fill="none" height={14} viewBox="0 0 16 16" width={14}>
-			<rect height="10" rx="2.5" stroke="currentColor" strokeWidth="1.4" width="11" x="2.5" y="3" />
-			<circle cx="6.25" cy="8" fill="currentColor" r="1" />
-			<circle cx="9.75" cy="8" fill="currentColor" r="1" />
+		<svg aria-hidden="true" fill="currentColor" height={10} viewBox="0 0 10 10" width={10}>
+			<path d="M3 2l4.5 3L3 8V2z" />
 		</svg>
 	);
 }

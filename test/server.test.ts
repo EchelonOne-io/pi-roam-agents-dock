@@ -75,6 +75,7 @@ it("formats provider labels from model ids and fallback names", () => {
 	assert.equal(formatProviderLabel("gemini-2.5-pro"), "Gemini");
 	assert.equal(formatProviderLabel("google/gemini-3.1-pro-preview"), "Gemini");
 	assert.equal(formatProviderLabel("gpt-5"), "OpenAI");
+	assert.equal(formatProviderLabel("gpt-5.3-codex"), "Codex");
 	assert.equal(formatProviderLabel("o3-mini"), "OpenAI");
 	assert.equal(formatProviderLabel("deepseek-r1"), "DeepSeek");
 	assert.equal(formatProviderLabel("custom-model", "Radius"), "Radius");

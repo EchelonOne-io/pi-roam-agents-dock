@@ -39,7 +39,8 @@ export function formatProviderLabel(modelId: string | undefined, providerName?: 
 		const tail = lower.includes("/") ? (lower.split("/").pop() ?? lower) : lower;
 		if (tail.startsWith("claude") || lower.startsWith("anthropic/")) return "Claude";
 		if (tail.startsWith("gemini") || lower.startsWith("google/")) return "Gemini";
-		if (/^(gpt|o1|o3|o4|codex|chatgpt)/.test(tail) || lower.startsWith("openai/")) return "OpenAI";
+		if (tail.includes("codex")) return "Codex";
+		if (/^(gpt|o1|o3|o4|chatgpt)/.test(tail) || lower.startsWith("openai/")) return "OpenAI";
 		if (tail.startsWith("deepseek")) return "DeepSeek";
 		if (tail.startsWith("grok") || lower.startsWith("x-ai/")) return "Grok";
 		if (tail.startsWith("mistral") || tail.startsWith("devstral") || tail.startsWith("codestral")) return "Mistral";
