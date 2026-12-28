@@ -1,6 +1,6 @@
 {
 	"name": "brandon-agents-dock",
-	"version": "0.3.0",
+	"version": "0.3.1",
 	"description": "Pinned sidebar dock showing active, done, failed, and idle agent sessions across all workspaces, inspired by Herdr.",
 	"keywords": [
 		"pi-roam-plugin"

@@ -1,3 +1,10 @@
+## [0.3.1]
+
+### Fixed
+
+- Enlarged Archive & Delete hover buttons on Agents Dock cards (28×28px hit target with bordered backdrop) so they are easier to click.
+- Run `removeWorkspace` before navigating away when deleting the active session so the confirmation sheet never aborts mid-delete.
+
 ## [0.3.0]
 
 ### Added

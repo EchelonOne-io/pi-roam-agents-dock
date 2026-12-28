@@ -236,14 +236,17 @@
 
 .cardActions {
 	position: absolute;
-	inset-block-start: 0.34rem;
-	inset-inline-end: 0.38rem;
+	inset-block-start: 0.25rem;
+	inset-inline-end: 0.3rem;
+	z-index: 2;
 	display: inline-flex;
 	align-items: center;
-	gap: 0.12rem;
-	padding: 0.08rem;
-	border-radius: 6px;
-	background: color-mix(in srgb, var(--semantic-color-background-surface-secondary, #181a20) 92%, transparent);
+	gap: 0.2rem;
+	padding: 0.12rem;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--semantic-color-background-surface-secondary, #181a20) 96%, transparent);
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
 	opacity: 0;
 	pointer-events: none;
 	transition: opacity 120ms ease;
@@ -266,8 +269,8 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	inline-size: 1.35rem;
-	block-size: 1.35rem;
+	inline-size: 1.75rem;
+	block-size: 1.75rem;
 	padding: 0;
 	border: 0;
 	border-radius: 5px;
@@ -280,8 +283,8 @@
 }
 
 .cardActionBtn > svg {
-	inline-size: 0.85rem;
-	block-size: 0.85rem;
+	inline-size: 0.95rem;
+	block-size: 0.95rem;
 }
 
 .cardActionBtn:hover:not(:disabled) {

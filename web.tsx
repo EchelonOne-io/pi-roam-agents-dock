@@ -763,8 +763,8 @@ function AgentCard({
 	const handleDelete = useCallback(
 		async (ctx: Context) => {
 			if (!move) return;
-			leaveIfCurrent();
 			await move.removeWorkspace({ workspace: row.row }, ctx);
+			leaveIfCurrent();
 		},
 		[leaveIfCurrent, move, row.row],
 	);
