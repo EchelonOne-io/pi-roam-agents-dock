@@ -9,7 +9,10 @@ import {
 	buildBranchPrsUrl,
 	buildBranchUrl,
 	cleanupGitForSession,
+	countOtherSessionsInWorktree,
+	inactiveDaysPastThreshold,
 	inspectGitFolder,
+	isTerminalAfterAnchor,
 	parseGitHubRepoUrl,
 	summarizeStatusChecks,
 } from "../git-gh.ts";
@@ -142,6 +145,37 @@ describe("inspectGitFolder & cleanupGitForSession", () => {
 		} finally {
 			rmSync(base, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("T3 Code settlement rules", () => {
+	it("checks timestamp anchor with post-terminal grace window", () => {
+		const mergedAt = "2026-04-01T12:00:00.000Z";
+		const mergedMs = Date.parse(mergedAt);
+		// Session finished before or within 5 minutes after merge -> settles
+		assert.equal(isTerminalAfterAnchor(mergedAt, mergedMs - 60_000), true);
+		assert.equal(isTerminalAfterAnchor(mergedAt, mergedMs + 2 * 60_000), true);
+		// User resumed session 20 minutes after merge -> does NOT re-settle
+		assert.equal(isTerminalAfterAnchor(mergedAt, mergedMs + 20 * 60_000), false);
+	});
+
+	it("evaluates inactivity threshold in days", () => {
+		const now = Date.parse("2026-04-10T12:00:00.000Z");
+		const fiveDaysAgo = now - 5 * 24 * 60 * 60_000;
+		assert.equal(inactiveDaysPastThreshold(fiveDaysAgo, 0, now), null);
+		assert.equal(inactiveDaysPastThreshold(fiveDaysAgo, 7, now), null);
+		assert.equal(inactiveDaysPastThreshold(fiveDaysAgo, 3, now), 5);
+	});
+
+	it("detects shared linked worktrees used by other active sessions", () => {
+		const active = new Map<string, string>([
+			["s1", "/repo-wt-a"],
+			["s2", "/repo-wt-a"],
+			["s3", "/repo-wt-b"],
+		]);
+		assert.equal(countOtherSessionsInWorktree("s1", "/repo-wt-a", true, active), 1);
+		assert.equal(countOtherSessionsInWorktree("s3", "/repo-wt-b", true, active), 0);
+		assert.equal(countOtherSessionsInWorktree("s1", "/repo-wt-a", false, active), 0);
 	});
 });
 

@@ -40,8 +40,63 @@ export const EMPTY_PR: PrStatus = {
 	checksUrl: "",
 	merged: false,
 	closed: false,
+	mergedAt: "",
+	closedAt: "",
 	checks: { ...EMPTY_CHECKS },
 };
+
+/**
+ * Grace window (5 min) after a PR merges or Linear issue closes so a final assistant reply
+ * ("PR merged! Monitor the deploy...") doesn't make the session look "resumed after merge".
+ */
+const POST_TERMINAL_GRACE_MS = 5 * 60_000;
+
+/**
+ * Returns true if a terminal event (`mergedAt` / `closedAt`) should settle a session whose last activity
+ * was `touchedAtMs`. If the user resumed the session well after the PR/issue closed (or started a brand-new
+ * session on an already-merged branch), returns false.
+ */
+export function isTerminalAfterAnchor(terminalIso: string, touchedAtMs?: number): boolean {
+	if (!touchedAtMs || touchedAtMs <= 0) return true;
+	if (!terminalIso) return true;
+	const terminalMs = Date.parse(terminalIso);
+	if (Number.isNaN(terminalMs)) return true;
+	return terminalMs + POST_TERMINAL_GRACE_MS >= touchedAtMs;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Returns the number of inactive days if `touchedAtMs` exceeds `inactivityDays`, else null. */
+export function inactiveDaysPastThreshold(
+	touchedAtMs: number | undefined,
+	inactivityDays: number,
+	nowMs: number,
+): number | null {
+	if (inactivityDays <= 0 || !touchedAtMs || touchedAtMs <= 0) return null;
+	const elapsed = nowMs - touchedAtMs;
+	if (elapsed < inactivityDays * DAY_MS) return null;
+	return Math.floor(elapsed / DAY_MS);
+}
+
+/**
+ * Counts how many other active sessions share the same linked worktree path (`repoRoot`),
+ * matching T3 Code's `worktreeUsedByOtherThread` guard.
+ */
+export function countOtherSessionsInWorktree(
+	session: string,
+	repoRoot: string,
+	isWorktree: boolean,
+	activeRepoRoots: ReadonlyMap<string, string>,
+): number {
+	if (!isWorktree || repoRoot === "") return 0;
+	let count = 0;
+	for (const [otherSession, otherRoot] of activeRepoRoots) {
+		if (otherSession !== session && otherRoot === repoRoot) {
+			count++;
+		}
+	}
+	return count;
+}
 
 const DEFAULT_BRANCH_NAMES = new Set(["main", "master", "develop", "dev", "trunk"]);
 const PASS_CONCLUSIONS = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
@@ -328,6 +383,8 @@ export async function inspectGitHubPr(repoRoot: string, branch: string, isDefaul
 			checksUrl: url ? `${url}/checks` : "",
 			merged,
 			closed,
+			mergedAt: chosen.mergedAt ?? "",
+			closedAt: chosen.closedAt ?? "",
 			checks: summarizeStatusChecks(chosen.statusCheckRollup),
 		};
 	} catch {

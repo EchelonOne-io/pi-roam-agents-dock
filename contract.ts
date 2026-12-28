@@ -75,6 +75,8 @@ export const PrStatus = obj({
 	checksUrl: str(),
 	merged: bool(),
 	closed: bool(),
+	mergedAt: str(),
+	closedAt: str(),
 	checks: PrChecksSummary,
 });
 export type PrStatus = Static<typeof PrStatus>;
@@ -88,6 +90,7 @@ export const LinearIssueStatus = obj({
 	stateName: str(),
 	stateType: str(),
 	closed: bool(),
+	closedAt: str(),
 });
 export type LinearIssueStatus = Static<typeof LinearIssueStatus>;
 
@@ -99,6 +102,7 @@ export const SessionSettleStatus = obj({
 	checkedAt: int(),
 	settled: bool(),
 	reasons: arr(str()),
+	sharedWorktreeCount: int(),
 	git: GitRepoStatus,
 	pr: PrStatus,
 	linear: LinearIssueStatus,
@@ -134,6 +138,7 @@ export const SessionScanInput = obj({
 	sessionName: str({ max: 300 }),
 	folder: opt(str({ max: 2000 })),
 	working: opt(bool()),
+	touchedAt: opt(int()),
 });
 export type SessionScanInput = Static<typeof SessionScanInput>;
 
@@ -152,6 +157,8 @@ export const SettleConfigKind = agentsDockPlugin.thing("settle-config", {
 		resolveWorktreeOnAuto: bool(),
 		deleteBranchOnAuto: bool(),
 		settleOnPrClosed: bool(),
+		inactivityDays: int(),
+		keepOpenPrs: bool(),
 		pollIntervalSec: int(),
 		linearConfigured: bool(),
 		recentSettled: arr(SettledLogEntry),
@@ -164,6 +171,8 @@ export const SettleConfigKind = agentsDockPlugin.thing("settle-config", {
 				resolveWorktreeOnAuto: opt(bool()),
 				deleteBranchOnAuto: opt(bool()),
 				settleOnPrClosed: opt(bool()),
+				inactivityDays: opt(int()),
+				keepOpenPrs: opt(bool()),
 				pollIntervalSec: opt(int()),
 			}),
 			nul(),
@@ -178,6 +187,7 @@ export const SettleConfigKind = agentsDockPlugin.thing("settle-config", {
 				session: str({ min: 1, max: 200 }),
 				sessionName: opt(str({ max: 300 })),
 				folder: opt(str({ max: 2000 })),
+				touchedAt: opt(int()),
 				forceRefresh: opt(bool()),
 			}),
 			SessionSettleStatus,
@@ -215,6 +225,8 @@ export const SettleConfigKind = agentsDockPlugin.thing("settle-config", {
 				"resolveWorktreeOnAuto",
 				"deleteBranchOnAuto",
 				"settleOnPrClosed",
+				"inactivityDays",
+				"keepOpenPrs",
 				"pollIntervalSec",
 				"linearConfigured",
 				"recentSettled",

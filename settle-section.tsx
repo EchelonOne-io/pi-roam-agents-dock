@@ -20,6 +20,14 @@ const POLL_OPTIONS = [
 	{ value: 300, label: "5 minutes" },
 ] as const;
 
+const INACTIVITY_OPTIONS = [
+	{ value: 0, label: "Off" },
+	{ value: 3, label: "3 days" },
+	{ value: 7, label: "7 days" },
+	{ value: 14, label: "14 days" },
+	{ value: 30, label: "30 days" },
+] as const;
+
 export function SettleSection() {
 	const { t } = useMessages(messages);
 	const configHold = useSettleConfig();
@@ -46,6 +54,8 @@ export function SettleSection() {
 		resolveWorktreeOnAuto?: boolean;
 		deleteBranchOnAuto?: boolean;
 		settleOnPrClosed?: boolean;
+		inactivityDays?: number;
+		keepOpenPrs?: boolean;
 		pollIntervalSec?: number;
 	}) => {
 		if (!configure) return;
@@ -82,6 +92,7 @@ export function SettleSection() {
 					session: row.row,
 					sessionName: row.name,
 					working: summary?.run === "busy",
+					touchedAt: row.touchedAt,
 				};
 			});
 			const res = await act.scanSessions(
@@ -147,6 +158,35 @@ export function SettleSection() {
 						/>
 						<span>{t("triggerPrClosed")}</span>
 					</label>
+					<div className={styles.inlineRow}>
+						<label className={styles.groupDesc} htmlFor="settle-inactivity-days">
+							{t("inactivityLabel")}:
+						</label>
+						<select
+							className={styles.select}
+							disabled={!configure}
+							id="settle-inactivity-days"
+							onChange={(e) => updateConfig({ inactivityDays: Number(e.target.value) })}
+							value={data.inactivityDays}
+						>
+							{INACTIVITY_OPTIONS.map((opt) => (
+								<option key={opt.value} value={opt.value}>
+									{opt.label}
+								</option>
+							))}
+						</select>
+					</div>
+					{data.inactivityDays > 0 ? (
+						<label className={styles.checkRow}>
+							<input
+								checked={data.keepOpenPrs}
+								disabled={!configure}
+								onChange={(e) => updateConfig({ keepOpenPrs: e.target.checked })}
+								type="checkbox"
+							/>
+							<span>{t("keepOpenPrsLabel")}</span>
+						</label>
+					) : null}
 					<div className={styles.inlineRow}>
 						<label className={styles.groupDesc} htmlFor="settle-poll-interval">
 							{t("pollIntervalLabel")}:

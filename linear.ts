@@ -12,6 +12,7 @@ const EMPTY_LINEAR: LinearIssueStatus = {
 	stateName: "",
 	stateType: "",
 	closed: false,
+	closedAt: "",
 };
 
 /**
@@ -36,6 +37,8 @@ query SettleLinearIssue($id: String!) {
     identifier
     title
     url
+    completedAt
+    canceledAt
     state {
       name
       type
@@ -51,6 +54,8 @@ type RawIssueResponse = {
 			identifier?: string | null;
 			title?: string | null;
 			url?: string | null;
+			completedAt?: string | null;
+			canceledAt?: string | null;
 			state?: { name?: string | null; type?: string | null } | null;
 		} | null;
 	};
@@ -103,6 +108,7 @@ export async function fetchLinearIssueStatus(
 			stateName,
 			stateType,
 			closed,
+			closedAt: issue.completedAt ?? issue.canceledAt ?? "",
 		};
 	} catch {
 		return { ...EMPTY_LINEAR, identifier: trimmedId };

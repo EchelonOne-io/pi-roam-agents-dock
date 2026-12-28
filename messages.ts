@@ -50,6 +50,10 @@ export const messages = agentsDockPlugin.messages({
 		triggersHeading: "Triggers",
 		triggerPrMerged: "GitHub PR merged (always on via gh CLI)",
 		triggerPrClosed: "Also settle when a PR is closed without merging",
+		inactivityLabel: "Settle inactive sessions after",
+		keepOpenPrsLabel: "Keep inactive sessions that have an open PR",
+		sharedWorktreeWarning: (count: number) =>
+			`${count} other active ${count === 1 ? "session is" : "sessions are"} using this worktree. Worktree and branch cleanup are blocked until the last session settles.`,
 		gitCleanupHeading: "Git worktree & branch cleanup",
 		gitCleanupDesc:
 			"Choose what happens to git worktrees and local branches during auto-archive (1-click lets you pick each time).",

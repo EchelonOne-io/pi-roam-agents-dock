@@ -168,6 +168,8 @@ function AgentsDock({
 	const pollSec = configHold.kind === "ready" ? configHold.held.data.pollIntervalSec : 60;
 	const linearConfigured = configHold.kind === "ready" ? configHold.held.data.linearConfigured : false;
 	const settleOnPrClosed = configHold.kind === "ready" ? configHold.held.data.settleOnPrClosed : false;
+	const inactivityDays = configHold.kind === "ready" ? configHold.held.data.inactivityDays : 0;
+	const keepOpenPrs = configHold.kind === "ready" ? configHold.held.data.keepOpenPrs : true;
 	const settleAct = configHold.kind === "ready" ? configHold.held.can.act : undefined;
 	const settleReady = settleAct !== undefined;
 
@@ -210,6 +212,7 @@ function AgentsDock({
 				session: row.row,
 				sessionName: row.name,
 				working: workingSet.has(row.row) || summary?.run === "busy",
+				touchedAt: row.touchedAt,
 			};
 		});
 		void act
@@ -241,13 +244,25 @@ function AgentsDock({
 		void linearConfigured;
 		void settleMode;
 		void settleOnPrClosed;
+		void inactivityDays;
+		void keepOpenPrs;
 		if (!settleReady || rowCount === 0) return;
 		triggerSettleScan(false);
 		const timer = setInterval(() => triggerSettleScan(false), Math.max(15, pollSec) * 1000);
 		return () => {
 			clearInterval(timer);
 		};
-	}, [linearConfigured, pollSec, rowCount, settleMode, settleOnPrClosed, settleReady, triggerSettleScan]);
+	}, [
+		inactivityDays,
+		keepOpenPrs,
+		linearConfigured,
+		pollSec,
+		rowCount,
+		settleMode,
+		settleOnPrClosed,
+		settleReady,
+		triggerSettleScan,
+	]);
 
 	const readyToSettle = useMemo(
 		() =>

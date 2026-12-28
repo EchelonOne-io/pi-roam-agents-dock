@@ -27,11 +27,17 @@ export function SettleModal({ session, sessionName, folder, initialStatus, onClo
 	const [error, setError] = useState("");
 	const [settling, setSettling] = useState(false);
 
+	const initialShared = (initialStatus?.sharedWorktreeCount ?? 0) > 0;
 	const [removeWorktree, setRemoveWorktree] = useState(
-		Boolean(initialStatus?.git.isWorktree && initialStatus.git.dirtyCount === 0),
+		Boolean(initialStatus?.git.isWorktree && initialStatus.git.dirtyCount === 0 && !initialShared),
 	);
 	const [deleteBranch, setDeleteBranch] = useState(
-		Boolean(initialStatus?.git.isGitRepo && !initialStatus.git.isDefaultBranch && initialStatus.git.dirtyCount === 0),
+		Boolean(
+			initialStatus?.git.isGitRepo &&
+				!initialStatus.git.isDefaultBranch &&
+				initialStatus.git.dirtyCount === 0 &&
+				!initialShared,
+		),
 	);
 	const [forceClean, setForceClean] = useState(false);
 
@@ -55,8 +61,9 @@ export function SettleModal({ session, sessionName, folder, initialStatus, onClo
 			.then((res) => {
 				if (cancelled) return;
 				setStatus(res);
-				setRemoveWorktree(res.git.isWorktree && res.git.dirtyCount === 0);
-				setDeleteBranch(res.git.isGitRepo && !res.git.isDefaultBranch && res.git.dirtyCount === 0);
+				const shared = res.sharedWorktreeCount > 0;
+				setRemoveWorktree(res.git.isWorktree && res.git.dirtyCount === 0 && !shared);
+				setDeleteBranch(res.git.isGitRepo && !res.git.isDefaultBranch && res.git.dirtyCount === 0 && !shared);
 				setLoading(false);
 			})
 			.catch((err) => {
@@ -107,6 +114,8 @@ export function SettleModal({ session, sessionName, folder, initialStatus, onClo
 	const git = status?.git;
 	const pr = status?.pr;
 	const linear = status?.linear;
+	const sharedWorktreeCount = status?.sharedWorktreeCount ?? 0;
+	const isSharedWorktree = sharedWorktreeCount > 0;
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
@@ -177,6 +186,10 @@ export function SettleModal({ session, sessionName, folder, initialStatus, onClo
 					)}
 				</div>
 
+				{isSharedWorktree ? (
+					<div className={styles.warningBox}>{t("sharedWorktreeWarning", sharedWorktreeCount)}</div>
+				) : null}
+
 				{git && git.dirtyCount > 0 ? (
 					<div className={styles.warningBox}>{t("dirtyWarning", git.dirtyCount)}</div>
 				) : null}
@@ -186,8 +199,8 @@ export function SettleModal({ session, sessionName, folder, initialStatus, onClo
 						{git.isWorktree ? (
 							<label className={styles.checkRow}>
 								<input
-									checked={removeWorktree}
-									disabled={settling}
+									checked={removeWorktree && !isSharedWorktree}
+									disabled={settling || isSharedWorktree}
 									onChange={(e) => setRemoveWorktree(e.target.checked)}
 									type="checkbox"
 								/>
@@ -197,15 +210,15 @@ export function SettleModal({ session, sessionName, folder, initialStatus, onClo
 						{!git.isDefaultBranch && git.branch !== "" ? (
 							<label className={styles.checkRow}>
 								<input
-									checked={deleteBranch}
-									disabled={settling || (git.isWorktree && !removeWorktree)}
+									checked={deleteBranch && !isSharedWorktree}
+									disabled={settling || isSharedWorktree || (git.isWorktree && !removeWorktree)}
 									onChange={(e) => setDeleteBranch(e.target.checked)}
 									type="checkbox"
 								/>
 								<span>{t("deleteBranchLabel", git.branch)}</span>
 							</label>
 						) : null}
-						{git.dirtyCount > 0 && (removeWorktree || deleteBranch) ? (
+						{git.dirtyCount > 0 && !isSharedWorktree && (removeWorktree || deleteBranch) ? (
 							<label className={styles.checkRow}>
 								<input
 									checked={forceClean}

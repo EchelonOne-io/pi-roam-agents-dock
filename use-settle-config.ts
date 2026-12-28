@@ -9,6 +9,8 @@ const CONFIG_FIELDS = [
 	"resolveWorktreeOnAuto",
 	"deleteBranchOnAuto",
 	"settleOnPrClosed",
+	"inactivityDays",
+	"keepOpenPrs",
 	"pollIntervalSec",
 	"linearConfigured",
 	"recentSettled",

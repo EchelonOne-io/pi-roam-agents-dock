@@ -26,7 +26,16 @@ import {
 	SettleMode,
 	type SettleResult,
 } from "./contract.ts";
-import { cleanupGitForSession, EMPTY_GIT, EMPTY_PR, inspectGitFolder, inspectGitHubPr } from "./git-gh.ts";
+import {
+	cleanupGitForSession,
+	countOtherSessionsInWorktree,
+	EMPTY_GIT,
+	EMPTY_PR,
+	inactiveDaysPastThreshold,
+	inspectGitFolder,
+	inspectGitHubPr,
+	isTerminalAfterAnchor,
+} from "./git-gh.ts";
 import { extractLinearIdentifier, fetchLinearIssueStatus } from "./linear.ts";
 import { agentsDockPlugin } from "./plugin.ts";
 
@@ -65,6 +74,18 @@ const SettleOnPrClosed = agentsDockPlugin.thingValue(SettleConfigKind, "settle-o
 	version: 1,
 	schema: bool(),
 	empty: false,
+});
+
+const InactivityDays = agentsDockPlugin.thingValue(SettleConfigKind, "inactivity-days", {
+	version: 1,
+	schema: int(),
+	empty: 0,
+});
+
+const KeepOpenPrs = agentsDockPlugin.thingValue(SettleConfigKind, "keep-open-prs", {
+	version: 1,
+	schema: bool(),
+	empty: true,
 });
 
 const PollIntervalSec = agentsDockPlugin.thingValue(SettleConfigKind, "poll-interval-sec", {
@@ -149,6 +170,8 @@ export default defineFacet((host) => {
 	serveSelections(host, [AllAgentSessions]);
 
 	const statusCache = new Map<string, CacheEntry>();
+	// Tracks active sessionId -> linked worktree repoRoot so we never tear down a worktree another session uses.
+	const activeRepoRoots = new Map<string, string>();
 
 	thingServer(host, SettleConfigKind, {
 		values: [
@@ -158,6 +181,8 @@ export default defineFacet((host) => {
 			ResolveWorktreeOnAuto,
 			DeleteBranchOnAuto,
 			SettleOnPrClosed,
+			InactivityDays,
+			KeepOpenPrs,
 			PollIntervalSec,
 			RecentSettled,
 		],
@@ -168,6 +193,8 @@ export default defineFacet((host) => {
 			const resolveWorktreeOnAuto = ResolveWorktreeOnAuto.at(self, thing);
 			const deleteBranchOnAuto = DeleteBranchOnAuto.at(self, thing);
 			const settleOnPrClosed = SettleOnPrClosed.at(self, thing);
+			const inactivityDays = InactivityDays.at(self, thing);
+			const keepOpenPrs = KeepOpenPrs.at(self, thing);
 			const pollIntervalSec = PollIntervalSec.at(self, thing);
 			const recentSettled = RecentSettled.at(self, thing);
 
@@ -176,6 +203,7 @@ export default defineFacet((host) => {
 					session: string;
 					sessionName?: string;
 					folder?: string;
+					touchedAt?: number;
 					forceRefresh?: boolean;
 				},
 				ctx: Ctx<PiRoamPrincipal>,
@@ -194,17 +222,34 @@ export default defineFacet((host) => {
 				}
 
 				const includePrClosed = settleOnPrClosed.value.value;
-				const cacheKey = `${args.session}::${folder}::${sessionName}::${includePrClosed ? "1" : "0"}::${linearConfigured.value.value ? "1" : "0"}`;
+				const inactiveThreshold = inactivityDays.value.value;
+				const preserveOpenPrs = keepOpenPrs.value.value;
+				const touchedKey = args.touchedAt ? String(Math.floor(args.touchedAt / 60_000)) : "0";
+				const cacheKey = `${args.session}::${folder}::${sessionName}::${includePrClosed ? "1" : "0"}::${inactiveThreshold}::${preserveOpenPrs ? "1" : "0"}::${linearConfigured.value.value ? "1" : "0"}::${touchedKey}`;
 				const now = Date.now();
 				if (!args.forceRefresh) {
 					const cached = statusCache.get(cacheKey);
 					if (cached && cached.expiresAt > now) {
-						return cached.status;
+						return {
+							...cached.status,
+							sharedWorktreeCount: countOtherSessionsInWorktree(
+								args.session,
+								cached.status.git.repoRoot,
+								cached.status.git.isWorktree,
+								activeRepoRoots,
+							),
+						};
 					}
 				}
 
 				try {
 					const git = folder !== "" ? await inspectGitFolder(folder) : { ...EMPTY_GIT };
+					if (git.isGitRepo && git.isWorktree && git.repoRoot !== "") {
+						activeRepoRoots.set(args.session, git.repoRoot);
+					} else {
+						activeRepoRoots.delete(args.session);
+					}
+
 					const pr = git.isGitRepo
 						? await inspectGitHubPr(git.repoRoot, git.branch, git.isDefaultBranch)
 						: { ...EMPTY_PR };
@@ -222,17 +267,48 @@ export default defineFacet((host) => {
 									stateName: "",
 									stateType: "",
 									closed: false,
+									closedAt: "",
 								};
 
 					const reasons: string[] = [];
-					if (pr.found && pr.merged) {
+					const hasOpenPr = pr.found && !pr.merged && !pr.closed;
+
+					// PR merge/close settles only when terminal time is at or after the session's anchor (with grace).
+					if (pr.found && pr.merged && isTerminalAfterAnchor(pr.mergedAt, args.touchedAt)) {
 						reasons.push(`PR #${pr.number} merged`);
-					} else if (pr.found && pr.closed && includePrClosed) {
+					} else if (
+						pr.found &&
+						pr.closed &&
+						includePrClosed &&
+						isTerminalAfterAnchor(pr.closedAt, args.touchedAt)
+					) {
 						reasons.push(`PR #${pr.number} closed`);
 					}
-					if (linear.found && linear.closed) {
+
+					// Linear closed/canceled settles unless an open PR is still active, and respects timestamp anchor.
+					if (
+						linear.found &&
+						linear.closed &&
+						!hasOpenPr &&
+						isTerminalAfterAnchor(linear.closedAt, args.touchedAt)
+					) {
 						reasons.push(`${linear.identifier} ${linear.stateName || linear.stateType}`);
 					}
+
+					// Inactivity settlement (optional), optionally keeping sessions that still have an open PR.
+					if (reasons.length === 0 && !(preserveOpenPrs && hasOpenPr)) {
+						const staleDays = inactiveDaysPastThreshold(args.touchedAt, inactiveThreshold, now);
+						if (staleDays !== null) {
+							reasons.push(`Inactive ${staleDays}d`);
+						}
+					}
+
+					const sharedWorktreeCount = countOtherSessionsInWorktree(
+						args.session,
+						git.repoRoot,
+						git.isWorktree,
+						activeRepoRoots,
+					);
 
 					const status: SessionSettleStatus = {
 						session: args.session,
@@ -241,6 +317,7 @@ export default defineFacet((host) => {
 						checkedAt: now,
 						settled: reasons.length > 0,
 						reasons,
+						sharedWorktreeCount,
 						git,
 						pr,
 						linear,
@@ -256,6 +333,7 @@ export default defineFacet((host) => {
 						checkedAt: now,
 						settled: false,
 						reasons: [],
+						sharedWorktreeCount: 0,
 						git: { ...EMPTY_GIT },
 						pr: { ...EMPTY_PR },
 						linear: {
@@ -266,6 +344,7 @@ export default defineFacet((host) => {
 							stateName: "",
 							stateType: "",
 							closed: false,
+							closedAt: "",
 						},
 						error: err instanceof Error ? err.message : String(err),
 					};
@@ -302,18 +381,43 @@ export default defineFacet((host) => {
 					? await inspectGitHubPr(git.repoRoot, git.branch, git.isDefaultBranch)
 					: { ...EMPTY_PR };
 
+				// Shared worktree guard: never tear down a worktree while another live session uses it.
+				let sharedCount = 0;
+				if (git.isWorktree && git.repoRoot !== "") {
+					for (const [otherId, otherRoot] of [...activeRepoRoots]) {
+						if (otherId === args.session || otherRoot !== git.repoRoot) continue;
+						try {
+							const otherWs = await ctx.get(Workspace, { workspace: otherId as WorkspaceId });
+							otherWs.release();
+							sharedCount++;
+						} catch {
+							// Other session is archived or deleted; prune stale entry.
+							activeRepoRoots.delete(otherId);
+						}
+					}
+				}
+
 				const cleanup =
-					args.removeWorktree || args.deleteBranch
-						? await cleanupGitForSession({
-								git,
-								removeWorktree: args.removeWorktree,
-								deleteBranch: args.deleteBranch,
-								forceClean: args.forceClean,
-								prMerged: pr.merged,
-							})
-						: { worktreeRemoved: false, branchDeleted: false, warnings: [] };
+					sharedCount > 0 && (args.removeWorktree || args.deleteBranch)
+						? {
+								worktreeRemoved: false,
+								branchDeleted: false,
+								warnings: [
+									`Skipped worktree/branch cleanup: ${sharedCount} other active ${sharedCount === 1 ? "session is" : "sessions are"} still using this worktree.`,
+								],
+							}
+						: args.removeWorktree || args.deleteBranch
+							? await cleanupGitForSession({
+									git,
+									removeWorktree: args.removeWorktree,
+									deleteBranch: args.deleteBranch,
+									forceClean: args.forceClean,
+									prMerged: pr.merged,
+								})
+							: { worktreeRemoved: false, branchDeleted: false, warnings: [] };
 
 				await archiveSessionWorkspace(args.session as WorkspaceId, ctx);
+				activeRepoRoots.delete(args.session);
 
 				for (const key of statusCache.keys()) {
 					if (key.startsWith(`${args.session}::`)) statusCache.delete(key);
@@ -351,6 +455,8 @@ export default defineFacet((host) => {
 				resolveWorktreeOnAuto: () => resolveWorktreeOnAuto.value,
 				deleteBranchOnAuto: () => deleteBranchOnAuto.value,
 				settleOnPrClosed: () => settleOnPrClosed.value,
+				inactivityDays: () => inactivityDays.value,
+				keepOpenPrs: () => keepOpenPrs.value,
 				pollIntervalSec: () => pollIntervalSec.value,
 				linearConfigured: () => linearConfigured.value,
 				recentSettled: () => recentSettled.value,
@@ -367,6 +473,13 @@ export default defineFacet((host) => {
 					}
 					if (args.settleOnPrClosed !== undefined) {
 						await settleOnPrClosed.update(() => args.settleOnPrClosed!, ctx);
+					}
+					if (args.inactivityDays !== undefined) {
+						const clamped = Math.max(0, Math.min(365, Math.round(args.inactivityDays)));
+						await inactivityDays.update(() => clamped, ctx);
+					}
+					if (args.keepOpenPrs !== undefined) {
+						await keepOpenPrs.update(() => args.keepOpenPrs!, ctx);
 					}
 					if (args.pollIntervalSec !== undefined) {
 						const clamped = Math.max(15, Math.min(3600, Math.round(args.pollIntervalSec)));
@@ -399,6 +512,12 @@ export default defineFacet((host) => {
 					const autoSettled: SettledLogEntry[] = [];
 					const isAuto = allowAutoArchive === true && mode.value.value === "auto-archive";
 
+					// Prune sessions no longer in the live scan list from activeRepoRoots.
+					const liveIds = new Set(sessions.map((s) => s.session));
+					for (const trackedId of activeRepoRoots.keys()) {
+						if (!liveIds.has(trackedId)) activeRepoRoots.delete(trackedId);
+					}
+
 					// Inspect sessions in parallel chunks so large session lists return quickly.
 					const inspected: Array<{ item: (typeof sessions)[number]; status: SessionSettleStatus }> = [];
 					const CONCURRENCY = 6;
@@ -412,6 +531,7 @@ export default defineFacet((host) => {
 										session: item.session,
 										sessionName: item.sessionName,
 										...(item.folder === undefined ? {} : { folder: item.folder }),
+										...(item.touchedAt === undefined ? {} : { touchedAt: item.touchedAt }),
 										...(forceRefresh === undefined ? {} : { forceRefresh }),
 									},
 									ctx,
@@ -419,6 +539,19 @@ export default defineFacet((host) => {
 							})),
 						);
 						inspected.push(...results);
+					}
+
+					// Refresh sharedWorktreeCount now that all sessions in this scan have updated activeRepoRoots.
+					for (const entry of inspected) {
+						entry.status = {
+							...entry.status,
+							sharedWorktreeCount: countOtherSessionsInWorktree(
+								entry.status.session,
+								entry.status.git.repoRoot,
+								entry.status.git.isWorktree,
+								activeRepoRoots,
+							),
+						};
 					}
 
 					for (const { item, status } of inspected) {
