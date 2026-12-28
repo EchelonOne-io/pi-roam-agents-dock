@@ -176,15 +176,19 @@ function AgentsDock({
 	const settleModeRef = useRef(settleMode);
 	settleModeRef.current = settleMode;
 
-	const allRows = useMemo(() => [...grouped.working, ...grouped.done, ...grouped.failed, ...grouped.idle], [grouped]);
-	const allRowsRef = useRef<readonly SessionListRow[]>(allRows);
-	allRowsRef.current = allRows;
+	// Working sessions cannot be ready to settle — only scan & surface non-working sessions.
+	const settleableRows = useMemo(
+		() => [...grouped.done, ...grouped.failed, ...grouped.idle],
+		[grouped.done, grouped.failed, grouped.idle],
+	);
+	const settleableRowsRef = useRef<readonly SessionListRow[]>(settleableRows);
+	settleableRowsRef.current = settleableRows;
 	const inFlightRef = useRef(false);
 
 	const triggerSettleScan = useCallback((forceRefresh = false) => {
 		const act = settleActRef.current;
 		if (!act || inFlightRef.current) return;
-		const currentRows = allRowsRef.current;
+		const currentRows = settleableRowsRef.current;
 		if (currentRows.length === 0) {
 			setSettledMap(new Map());
 			return;
@@ -223,7 +227,7 @@ function AgentsDock({
 	}, []);
 
 	// Run immediately when Settle config + sessions become ready, and whenever config settings change.
-	const rowCount = allRows.length;
+	const rowCount = settleableRows.length;
 	useEffect(() => {
 		void linearConfigured;
 		void settleMode;
@@ -238,12 +242,12 @@ function AgentsDock({
 
 	const readyToSettle = useMemo(
 		() =>
-			allRows
+			settleableRows
 				.map((row) => ({ row, status: settledMap.get(row.row) }))
 				.filter(
 					(entry): entry is { row: SessionListRow; status: SessionSettleStatus } => entry.status !== undefined,
 				),
-		[allRows, settledMap],
+		[settleableRows, settledMap],
 	);
 
 	const idleUnsettled = useMemo(
