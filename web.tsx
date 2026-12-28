@@ -5,6 +5,7 @@ import { IconButton, type IconButtonProps, Sidebar, Stack, Tooltip } from "@eare
 import {
 	BACKGROUND_CONTEXT,
 	bool,
+	type Context,
 	defineFacet,
 	nullable,
 	num,
@@ -25,7 +26,9 @@ import {
 	ArchiveIcon,
 	CheckIcon,
 	Components,
+	ConfirmSheet,
 	componentOf,
+	DeleteIcon,
 	DockToRightIcon,
 	homePath,
 	InboxIcon,
@@ -33,6 +36,7 @@ import {
 	pageHold,
 	preHoldLocate,
 	SettingsIcon,
+	useAction,
 	useHeld,
 	useLinkHref,
 	useLinks,
@@ -657,6 +661,7 @@ function AgentsDock({
 }
 
 const MODEL_READ = ["model"] as const;
+const NO_READ = [] as const;
 const EMPTY_THINGS: readonly ThingId[] = [];
 
 /** One two-line clickable session card in the Agents Dock, with optional compact GitHub branch/PR/checks links. */
@@ -678,7 +683,12 @@ function AgentCard({
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const preHold = usePreHold();
+	const action = useAction();
+	const [cardActive, setCardActive] = useState(false);
+	const [confirmDelete, setConfirmDelete] = useState(false);
 	const target = useMemo(() => ({ kind: "workspace" as const, workspace: row.row }), [row.row]);
+	const parentHold = useWorkspace(cardActive || confirmDelete ? row.parent : undefined, NO_READ);
+	const move = parentHold.kind === "ready" ? parentHold.held.can.move : undefined;
 	const reason = status === "failed" ? reasonOf(row) : undefined;
 	const failureWords = useFailureWords(reason === undefined ? undefined : { reason }) ?? reason;
 
@@ -734,13 +744,79 @@ function AgentCard({
 	const pr = gitStatus?.pr;
 	const hasGitHub = Boolean(git?.isGitRepo && git.remoteUrl && git.branch);
 
+	const leaveIfCurrent = useCallback(() => {
+		if (!isCurrent) return;
+		if (frame.kind === "drawer") frame.close();
+		links.replace({ kind: "workspace", workspace: row.parent });
+	}, [frame, isCurrent, links, row.parent]);
+
+	const handleArchive = useCallback(
+		(event: MouseEvent<HTMLButtonElement>) => {
+			event.stopPropagation();
+			if (!move || action.pending) return;
+			leaveIfCurrent();
+			void action.run((ctx) => move.archiveWorkspace({ workspace: row.row, archived: true }, ctx));
+		},
+		[action, leaveIfCurrent, move, row.row],
+	);
+
+	const handleDelete = useCallback(
+		async (ctx: Context) => {
+			if (!move) return;
+			leaveIfCurrent();
+			await move.removeWorkspace({ workspace: row.row }, ctx);
+		},
+		[leaveIfCurrent, move, row.row],
+	);
+
 	return (
 		<li className={settleAction ? styles.settledCardWrap : undefined}>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: hover/focus activates a lazy parent workspace hold for archive/delete controls. */}
 			<div
 				className={styles.agentCardShell}
 				data-agent-status={status}
 				data-current={isCurrent ? "true" : undefined}
+				data-has-actions={move ? "true" : undefined}
+				onBlur={(event) => {
+					if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !confirmDelete) {
+						setCardActive(false);
+					}
+				}}
+				onFocus={() => setCardActive(true)}
+				onMouseEnter={() => setCardActive(true)}
+				onMouseLeave={() => {
+					if (!confirmDelete) setCardActive(false);
+				}}
 			>
+				{move ? (
+					<div className={styles.cardActions} data-agents-dock-actions="">
+						<button
+							aria-label={t("archiveSession")}
+							className={styles.cardActionBtn}
+							data-agents-dock-archive=""
+							disabled={action.pending}
+							onClick={handleArchive}
+							title={t("archiveSession")}
+							type="button"
+						>
+							<ArchiveIcon aria-hidden="true" />
+						</button>
+						<button
+							aria-label={t("deleteSession")}
+							className={`${styles.cardActionBtn} ${styles.cardActionBtnDanger}`}
+							data-agents-dock-delete=""
+							disabled={action.pending}
+							onClick={(event) => {
+								event.stopPropagation();
+								setConfirmDelete(true);
+							}}
+							title={t("deleteSession")}
+							type="button"
+						>
+							<DeleteIcon aria-hidden="true" />
+						</button>
+					</div>
+				) : null}
 				<button
 					className={styles.agentCard}
 					data-agent-provider={providerLabel}
@@ -862,6 +938,19 @@ function AgentCard({
 				) : null}
 			</div>
 			{settleAction}
+			{confirmDelete ? (
+				<ConfirmSheet
+					act={t("deleteConfirm")}
+					data={{ "data-agents-dock-confirm": "" }}
+					onClose={() => {
+						setConfirmDelete(false);
+						setCardActive(false);
+					}}
+					onConfirm={handleDelete}
+					text={status === "working" ? t("deleteSessionWorkingText") : t("deleteSessionText")}
+					title={t("deleteSessionTitle", row.name)}
+				/>
+			) : null}
 		</li>
 	);
 }

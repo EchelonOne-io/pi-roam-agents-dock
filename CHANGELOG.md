@@ -1,3 +1,13 @@
+## [0.3.0]
+
+### Added
+
+- Hover/focus **Archive** (1-click) and **Delete** (with confirmation sheet) controls directly on every Agents Dock session card.
+
+### Fixed
+
+- Limit the 5-minute post-merge timestamp anchor guard to auto-archive mode so 1-click **Ready to settle** always surfaces merged PRs and closed Linear issues.
+
 ## [0.2.0]
 
 ### Added

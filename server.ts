@@ -273,25 +273,14 @@ export default defineFacet((host) => {
 					const reasons: string[] = [];
 					const hasOpenPr = pr.found && !pr.merged && !pr.closed;
 
-					// PR merge/close settles only when terminal time is at or after the session's anchor (with grace).
-					if (pr.found && pr.merged && isTerminalAfterAnchor(pr.mergedAt, args.touchedAt)) {
+					if (pr.found && pr.merged) {
 						reasons.push(`PR #${pr.number} merged`);
-					} else if (
-						pr.found &&
-						pr.closed &&
-						includePrClosed &&
-						isTerminalAfterAnchor(pr.closedAt, args.touchedAt)
-					) {
+					} else if (pr.found && pr.closed && includePrClosed) {
 						reasons.push(`PR #${pr.number} closed`);
 					}
 
-					// Linear closed/canceled settles unless an open PR is still active, and respects timestamp anchor.
-					if (
-						linear.found &&
-						linear.closed &&
-						!hasOpenPr &&
-						isTerminalAfterAnchor(linear.closedAt, args.touchedAt)
-					) {
+					// Linear closed/canceled settles unless an open PR is still active.
+					if (linear.found && linear.closed && !hasOpenPr) {
 						reasons.push(`${linear.identifier} ${linear.stateName || linear.stateType}`);
 					}
 
@@ -555,7 +544,20 @@ export default defineFacet((host) => {
 					}
 
 					for (const { item, status } of inspected) {
-						if (isAuto && status.settled && item.working !== true) {
+						const terminalEligibleForAuto =
+							(status.pr.found &&
+								status.pr.merged &&
+								isTerminalAfterAnchor(status.pr.mergedAt, item.touchedAt)) ||
+							(status.pr.found &&
+								status.pr.closed &&
+								settleOnPrClosed.value.value &&
+								isTerminalAfterAnchor(status.pr.closedAt, item.touchedAt)) ||
+							(status.linear.found &&
+								status.linear.closed &&
+								isTerminalAfterAnchor(status.linear.closedAt, item.touchedAt)) ||
+							status.reasons.some((r) => r.startsWith("Inactive "));
+
+						if (isAuto && status.settled && terminalEligibleForAuto && item.working !== true) {
 							try {
 								const { entry } = await doSettle(
 									{

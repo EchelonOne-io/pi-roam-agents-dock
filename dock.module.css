@@ -221,6 +221,7 @@
 /* ── Two-Line Agent Card ──────────────────────────────────────────────────── */
 
 .agentCardShell {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	flex: 1 1 auto;
@@ -231,6 +232,76 @@
 	transition:
 		border-color 140ms ease,
 		background-color 140ms ease;
+}
+
+.cardActions {
+	position: absolute;
+	inset-block-start: 0.34rem;
+	inset-inline-end: 0.38rem;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.12rem;
+	padding: 0.08rem;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--semantic-color-background-surface-secondary, #181a20) 92%, transparent);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 120ms ease;
+}
+
+.agentCardShell:hover .cardActions,
+.agentCardShell:focus-within .cardActions {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+@media (hover: none) {
+	.cardActions {
+		opacity: 0.9;
+		pointer-events: auto;
+	}
+}
+
+.cardActionBtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: 1.35rem;
+	block-size: 1.35rem;
+	padding: 0;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+	transition:
+		background-color 120ms ease,
+		color 120ms ease;
+}
+
+.cardActionBtn > svg {
+	inline-size: 0.85rem;
+	block-size: 0.85rem;
+}
+
+.cardActionBtn:hover:not(:disabled) {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.cardActionBtnDanger:hover:not(:disabled) {
+	background: color-mix(in srgb, #ef4444 16%, transparent);
+	color: #f87171;
+}
+
+.cardActionBtn:focus-visible {
+	outline: 2px solid #5b8ff9;
+	outline-offset: -1px;
+}
+
+.cardActionBtn:disabled {
+	opacity: 0.45;
+	cursor: default;
 }
 
 @media (hover: hover) {
@@ -497,6 +568,17 @@
 	color: var(--semantic-color-text-tertiary, var(--semantic-color-text-secondary));
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
+}
+
+@media (hover: none) {
+	.agentCardShell[data-has-actions="true"] .timeAgo {
+		opacity: 0;
+	}
+}
+
+.agentCardShell[data-has-actions="true"]:hover .timeAgo,
+.agentCardShell[data-has-actions="true"]:focus-within .timeAgo {
+	opacity: 0;
 }
 
 .cardSubRow {

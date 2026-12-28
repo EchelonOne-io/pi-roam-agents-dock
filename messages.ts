@@ -16,6 +16,13 @@ export const messages = agentsDockPlugin.messages({
 		collapseDock: "Collapse agents dock",
 		expandDock: "Expand agents dock",
 		resizeDock: "Resize agents dock (double-click to reset)",
+		archiveSession: "Archive session",
+		deleteSession: "Delete session",
+		deleteConfirm: "Delete",
+		deleteSessionTitle: (name: string) => `Delete “${name}”?`,
+		deleteSessionText: "This permanently deletes the session and everything inside it. This can't be undone.",
+		deleteSessionWorkingText:
+			"This agent is currently running. Deleting permanently removes the session and everything inside it. This can't be undone.",
 		showIdle: "Show idle agents",
 		hideIdle: "Hide idle agents",
 		showFailed: "Show failed agents",
