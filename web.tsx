@@ -159,7 +159,7 @@ function AgentsDock({
 	const [idleOpen, setIdleOpen] = usePageSlot(IdleExpanded);
 	const [failedOpen, setFailedOpen] = usePageSlot(FailedExpanded);
 	const [loadingMore, setLoadingMore] = useState(false);
-	const [settledMap, setSettledMap] = useState<ReadonlyMap<string, SessionSettleStatus>>(() => new Map());
+	const [statusMap, setStatusMap] = useState<ReadonlyMap<string, SessionSettleStatus>>(() => new Map());
 	const [scanningSettle, setScanningSettle] = useState(false);
 	const [settleModalTarget, setSettleModalTarget] = useState<SessionSettleStatus | null>(null);
 
@@ -176,31 +176,40 @@ function AgentsDock({
 	const settleModeRef = useRef(settleMode);
 	settleModeRef.current = settleMode;
 
-	// Working sessions cannot be ready to settle — only scan & surface non-working sessions.
+	// Scan all live dock sessions for GitHub branch/PR/checks info; working sessions stay marked `working: true`
+	// so auto-archive and "Ready to settle" never touch them.
+	const allDockRows = useMemo(
+		() => [...grouped.working, ...grouped.done, ...grouped.failed, ...grouped.idle],
+		[grouped.working, grouped.done, grouped.failed, grouped.idle],
+	);
+	const workingIds = useMemo(() => new Set(grouped.working.map((row) => row.row)), [grouped.working]);
 	const settleableRows = useMemo(
 		() => [...grouped.done, ...grouped.failed, ...grouped.idle],
 		[grouped.done, grouped.failed, grouped.idle],
 	);
-	const settleableRowsRef = useRef<readonly SessionListRow[]>(settleableRows);
-	settleableRowsRef.current = settleableRows;
+	const allDockRowsRef = useRef<readonly SessionListRow[]>(allDockRows);
+	allDockRowsRef.current = allDockRows;
+	const workingIdsRef = useRef<ReadonlySet<WorkspaceId>>(workingIds);
+	workingIdsRef.current = workingIds;
 	const inFlightRef = useRef(false);
 
 	const triggerSettleScan = useCallback((forceRefresh = false) => {
 		const act = settleActRef.current;
 		if (!act || inFlightRef.current) return;
-		const currentRows = settleableRowsRef.current;
+		const currentRows = allDockRowsRef.current;
 		if (currentRows.length === 0) {
-			setSettledMap(new Map());
+			setStatusMap(new Map());
 			return;
 		}
 		inFlightRef.current = true;
 		setScanningSettle(true);
+		const workingSet = workingIdsRef.current;
 		const inputs = currentRows.slice(0, 35).map((row) => {
 			const summary = row.summary as SessionSummary | undefined;
 			return {
 				session: row.row,
 				sessionName: row.name,
-				working: summary?.run === "busy",
+				working: workingSet.has(row.row) || summary?.run === "busy",
 			};
 		});
 		void act
@@ -215,9 +224,9 @@ function AgentsDock({
 			.then((res) => {
 				const next = new Map<string, SessionSettleStatus>();
 				for (const item of res.statuses) {
-					if (item.settled) next.set(item.session, item);
+					next.set(item.session, item);
 				}
-				setSettledMap(next);
+				setStatusMap(next);
 			})
 			.catch(() => {})
 			.finally(() => {
@@ -227,7 +236,7 @@ function AgentsDock({
 	}, []);
 
 	// Run immediately when Settle config + sessions become ready, and whenever config settings change.
-	const rowCount = settleableRows.length;
+	const rowCount = allDockRows.length;
 	useEffect(() => {
 		void linearConfigured;
 		void settleMode;
@@ -243,16 +252,16 @@ function AgentsDock({
 	const readyToSettle = useMemo(
 		() =>
 			settleableRows
-				.map((row) => ({ row, status: settledMap.get(row.row) }))
+				.map((row) => ({ row, status: statusMap.get(row.row) }))
 				.filter(
-					(entry): entry is { row: SessionListRow; status: SessionSettleStatus } => entry.status !== undefined,
+					(entry): entry is { row: SessionListRow; status: SessionSettleStatus } => entry.status?.settled === true,
 				),
-		[settleableRows, settledMap],
+		[settleableRows, statusMap],
 	);
 
 	const idleUnsettled = useMemo(
-		() => grouped.idle.filter((row) => !settledMap.has(row.row)),
-		[grouped.idle, settledMap],
+		() => grouped.idle.filter((row) => !statusMap.get(row.row)?.settled),
+		[grouped.idle, statusMap],
 	);
 
 	const activeCount = grouped.working.length + grouped.done.length;
@@ -322,6 +331,7 @@ function AgentsDock({
 								{grouped.working.map((row) => (
 									<AgentCard
 										frame={frame}
+										gitStatus={statusMap.get(row.row)}
 										key={row.row}
 										parentName={targetNames.workspaces.get(row.parent)?.name}
 										row={row}
@@ -341,6 +351,7 @@ function AgentsDock({
 								{grouped.done.map((row) => (
 									<AgentCard
 										frame={frame}
+										gitStatus={statusMap.get(row.row)}
 										key={row.row}
 										parentName={targetNames.workspaces.get(row.parent)?.name}
 										row={row}
@@ -373,6 +384,7 @@ function AgentsDock({
 								{readyToSettle.map(({ row, status }) => (
 									<AgentCard
 										frame={frame}
+										gitStatus={status}
 										key={row.row}
 										parentName={status.reasons[0] ?? targetNames.workspaces.get(row.parent)?.name}
 										row={row}
@@ -438,6 +450,7 @@ function AgentsDock({
 								{grouped.failed.map((row) => (
 									<AgentCard
 										frame={frame}
+										gitStatus={statusMap.get(row.row)}
 										key={row.row}
 										parentName={targetNames.workspaces.get(row.parent)?.name}
 										row={row}
@@ -454,6 +467,7 @@ function AgentsDock({
 								{idleUnsettled.map((row) => (
 									<AgentCard
 										frame={frame}
+										gitStatus={statusMap.get(row.row)}
 										key={row.row}
 										parentName={targetNames.workspaces.get(row.parent)?.name}
 										row={row}
@@ -477,7 +491,7 @@ function AgentsDock({
 					initialStatus={settleModalTarget}
 					onClose={() => setSettleModalTarget(null)}
 					onSettled={() => {
-						setSettledMap((prev) => {
+						setStatusMap((prev) => {
 							const next = new Map(prev);
 							next.delete(settleModalTarget.session);
 							return next;
@@ -494,19 +508,21 @@ function AgentsDock({
 const MODEL_READ = ["model"] as const;
 const EMPTY_THINGS: readonly ThingId[] = [];
 
-/** One two-line clickable session card in the Agents Dock. */
+/** One two-line clickable session card in the Agents Dock, with optional compact GitHub branch/PR/checks links. */
 function AgentCard({
 	row,
 	parentName,
 	status,
 	frame,
 	settleAction,
+	gitStatus,
 }: {
 	readonly row: SessionListRow;
 	readonly parentName: string | undefined;
 	readonly status: "working" | "unread" | "failed" | "idle" | "settled";
 	readonly frame: RailFootModel["frame"];
 	readonly settleAction?: ReactNode;
+	readonly gitStatus?: SessionSettleStatus | undefined;
 }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
@@ -563,53 +579,155 @@ function AgentCard({
 	const tooltipParts = [title, modelTip, statusTip].filter(Boolean).join(" — ");
 
 	const isCurrent = typeof window !== "undefined" && window.location.pathname.includes(row.row);
+	const git = gitStatus?.git;
+	const pr = gitStatus?.pr;
+	const hasGitHub = Boolean(git?.isGitRepo && git.remoteUrl && git.branch);
 
 	return (
 		<li className={settleAction ? styles.settledCardWrap : undefined}>
-			<button
-				className={styles.agentCard}
-				data-agent-provider={providerLabel}
-				data-agent-row={row.row}
+			<div
+				className={styles.agentCardShell}
 				data-agent-status={status}
 				data-current={isCurrent ? "true" : undefined}
-				onClick={open}
-				onPointerDown={onPointerDown}
-				title={tooltipParts}
-				type="button"
 			>
-				<span aria-hidden="true" className={styles.statusIcon}>
-					{status === "working" ? (
-						<OrbitSpinner />
-					) : status === "unread" ? (
-						<span className={styles.doneDot} />
-					) : status === "settled" ? (
-						<span className={styles.settledDot} />
-					) : status === "failed" ? (
-						<span className={styles.failedDot} />
-					) : (
-						<span className={styles.idleDot} />
-					)}
-				</span>
-
-				<span className={styles.cardContent}>
-					<span className={styles.cardTopRow}>
-						<span className={styles.sessionTitle}>{row.name}</span>
-						<TimeAgo at={row.touchedAt} className={styles.timeAgo} />
+				<button
+					className={styles.agentCard}
+					data-agent-provider={providerLabel}
+					data-agent-row={row.row}
+					data-agent-status={status}
+					data-current={isCurrent ? "true" : undefined}
+					onClick={open}
+					onPointerDown={onPointerDown}
+					title={tooltipParts}
+					type="button"
+				>
+					<span aria-hidden="true" className={styles.statusIcon}>
+						{status === "working" ? (
+							<OrbitSpinner />
+						) : status === "unread" ? (
+							<span className={styles.doneDot} />
+						) : status === "settled" ? (
+							<span className={styles.settledDot} />
+						) : status === "failed" ? (
+							<span className={styles.failedDot} />
+						) : (
+							<span className={styles.idleDot} />
+						)}
 					</span>
-					{subtitle || providerThing ? (
-						<span className={styles.cardSubRow}>
-							{providerThing ? (
-								<span aria-hidden="true" className={styles.providerMarkWrap}>
-									<ProviderMark kind={providerThing.kind} name={providerThing.name} size="12px" />
-								</span>
-							) : null}
-							{subtitle ? <span className={styles.subText}>{subtitle}</span> : null}
+
+					<span className={styles.cardContent}>
+						<span className={styles.cardTopRow}>
+							<span className={styles.sessionTitle}>{row.name}</span>
+							<TimeAgo at={row.touchedAt} className={styles.timeAgo} />
 						</span>
-					) : null}
-				</span>
-			</button>
+						{subtitle || providerThing ? (
+							<span className={styles.cardSubRow}>
+								{providerThing ? (
+									<span aria-hidden="true" className={styles.providerMarkWrap}>
+										<ProviderMark kind={providerThing.kind} name={providerThing.name} size="12px" />
+									</span>
+								) : null}
+								{subtitle ? <span className={styles.subText}>{subtitle}</span> : null}
+							</span>
+						) : null}
+					</span>
+				</button>
+
+				{hasGitHub && git ? (
+					<div className={styles.cardGitBar} data-agents-dock-github="">
+						{git.branchUrl ? (
+							<a
+								className={`${styles.gitChip} ${styles.gitChipBranch}`}
+								href={git.branchUrl}
+								rel="noopener noreferrer"
+								target="_blank"
+								title={`Open branch ${git.branch} on GitHub`}
+							>
+								<BranchGlyph />
+								<span className={styles.gitBranchLabel}>{git.branch}</span>
+							</a>
+						) : null}
+
+						{pr?.found && pr.url ? (
+							<a
+								className={`${styles.gitChip} ${
+									pr.merged
+										? styles.gitChipPrMerged
+										: pr.closed
+											? styles.gitChipPrClosed
+											: pr.isDraft
+												? styles.gitChipPrDraft
+												: styles.gitChipPrOpen
+								}`}
+								href={pr.url}
+								rel="noopener noreferrer"
+								target="_blank"
+								title={`PR #${pr.number} (${pr.merged ? "Merged" : pr.closed ? "Closed" : pr.isDraft ? "Draft" : "Open"})${pr.title ? `: ${pr.title}` : ""}`}
+							>
+								<span>#{pr.number}</span>
+							</a>
+						) : git.prsUrl ? (
+							<a
+								className={styles.gitChip}
+								href={git.prsUrl}
+								rel="noopener noreferrer"
+								target="_blank"
+								title={`View pull requests for ${git.branch} on GitHub`}
+							>
+								<span>PRs</span>
+							</a>
+						) : null}
+
+						{pr?.found && pr.checks.total > 0 ? (
+							<a
+								className={`${styles.gitChip} ${
+									pr.checks.overall === "fail"
+										? styles.gitChipChecksFail
+										: pr.checks.overall === "pending"
+											? styles.gitChipChecksPending
+											: styles.gitChipChecksPass
+								}`}
+								href={pr.checksUrl || pr.url}
+								rel="noopener noreferrer"
+								target="_blank"
+								title={
+									pr.checks.overall === "fail"
+										? `${pr.checks.failed}/${pr.checks.total} checks failed`
+										: pr.checks.overall === "pending"
+											? `${pr.checks.pending}/${pr.checks.total} checks pending`
+											: `${pr.checks.passed}/${pr.checks.total} checks passed`
+								}
+							>
+								<span>
+									{pr.checks.overall === "fail"
+										? `✕ ${pr.checks.failed}/${pr.checks.total}`
+										: pr.checks.overall === "pending"
+											? `● ${pr.checks.passed}/${pr.checks.total}`
+											: `✓ ${pr.checks.passed}/${pr.checks.total}`}
+								</span>
+							</a>
+						) : null}
+					</div>
+				) : null}
+			</div>
 			{settleAction}
 		</li>
+	);
+}
+
+function BranchGlyph() {
+	return (
+		<svg aria-hidden="true" fill="none" height={10} viewBox="0 0 16 16" width={10}>
+			<circle cx="4.5" cy="3.5" r="1.75" stroke="currentColor" strokeWidth="1.5" />
+			<circle cx="4.5" cy="12.5" r="1.75" stroke="currentColor" strokeWidth="1.5" />
+			<circle cx="11.5" cy="5.5" r="1.75" stroke="currentColor" strokeWidth="1.5" />
+			<path
+				d="M4.5 5.25v5.5M11.5 7.25c0 2-1.5 3-3.5 3H6.25"
+				stroke="currentColor"
+				strokeLinecap="round"
+				strokeWidth="1.5"
+			/>
+		</svg>
 	);
 }
 

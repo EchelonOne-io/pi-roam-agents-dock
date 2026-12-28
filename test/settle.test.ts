@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { promisify } from "node:util";
-import { cleanupGitForSession, inspectGitFolder } from "../git-gh.ts";
+import {
+	buildBranchPrsUrl,
+	buildBranchUrl,
+	cleanupGitForSession,
+	inspectGitFolder,
+	parseGitHubRepoUrl,
+	summarizeStatusChecks,
+} from "../git-gh.ts";
 import { extractLinearIdentifier, fetchLinearIssueStatus } from "../linear.ts";
 
 const execFileAsync = promisify(execFile);
@@ -82,6 +89,7 @@ describe("inspectGitFolder & cleanupGitForSession", () => {
 			await execFileAsync("git", ["init", "-b", "main", mainRepo]);
 			await git(["config", "user.email", "test@example.com"], mainRepo);
 			await git(["config", "user.name", "Test User"], mainRepo);
+			await git(["remote", "add", "origin", "git@github.com:acme/repo.git"], mainRepo);
 			writeFileSync(path.join(mainRepo, "README.md"), "# test\n");
 			await git(["add", "README.md"], mainRepo);
 			await git(["commit", "-m", "init"], mainRepo);
@@ -96,6 +104,9 @@ describe("inspectGitFolder & cleanupGitForSession", () => {
 			assert.equal(wtInfo.isDefaultBranch, false);
 			assert.equal(wtInfo.mainRepoRoot, mainRepo);
 			assert.equal(wtInfo.dirtyCount, 0);
+			assert.equal(wtInfo.remoteUrl, "https://github.com/acme/repo");
+			assert.equal(wtInfo.branchUrl, "https://github.com/acme/repo/tree/eng-99-feature");
+			assert.equal(wtInfo.prsUrl, "https://github.com/acme/repo/pulls?q=head%3Aeng-99-feature");
 
 			// Dirty the worktree and verify non-forced cleanup refuses to delete
 			writeFileSync(path.join(wtDir, "uncommitted.txt"), "dirty\n");
@@ -131,5 +142,31 @@ describe("inspectGitFolder & cleanupGitForSession", () => {
 		} finally {
 			rmSync(base, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("GitHub URL & statusCheckRollup helpers", () => {
+	it("parses GitHub remotes and builds branch/PR links", () => {
+		assert.equal(parseGitHubRepoUrl("git@github.com:org/repo.git"), "https://github.com/org/repo");
+		assert.equal(parseGitHubRepoUrl("https://github.com/org/repo.git"), "https://github.com/org/repo");
+		assert.equal(parseGitHubRepoUrl("git@gitlab.com:org/repo.git"), "");
+		assert.equal(buildBranchUrl("https://github.com/org/repo", "feat/a"), "https://github.com/org/repo/tree/feat/a");
+		assert.equal(
+			buildBranchPrsUrl("https://github.com/org/repo", "feat/a", false),
+			"https://github.com/org/repo/pulls?q=head%3Afeat%2Fa",
+		);
+	});
+
+	it("summarizes CheckRun and StatusContext rollups", () => {
+		const res = summarizeStatusChecks([
+			{ __typename: "CheckRun", name: "ci", status: "COMPLETED", conclusion: "SUCCESS" },
+			{ __typename: "CheckRun", name: "lint", status: "COMPLETED", conclusion: "FAILURE" },
+			{ __typename: "StatusContext", context: "preview", state: "PENDING" },
+		]);
+		assert.equal(res.overall, "fail");
+		assert.equal(res.total, 3);
+		assert.equal(res.passed, 1);
+		assert.equal(res.failed, 1);
+		assert.equal(res.pending, 1);
 	});
 });

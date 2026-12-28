@@ -44,18 +44,38 @@ export const GitRepoStatus = obj({
 	isWorktree: bool(),
 	isDefaultBranch: bool(),
 	dirtyCount: int(),
+	remoteUrl: str(),
+	branchUrl: str(),
+	prsUrl: str(),
 });
 export type GitRepoStatus = Static<typeof GitRepoStatus>;
+
+/** Aggregate rollup status for PR checks. */
+export const CheckOverall = union([lit("pass"), lit("fail"), lit("pending"), lit("none")]);
+export type CheckOverall = Static<typeof CheckOverall>;
+
+/** Summary of CI checks on a PR. */
+export const PrChecksSummary = obj({
+	overall: CheckOverall,
+	total: int(),
+	passed: int(),
+	failed: int(),
+	pending: int(),
+});
+export type PrChecksSummary = Static<typeof PrChecksSummary>;
 
 /** GitHub pull request state for a branch (via `gh`). */
 export const PrStatus = obj({
 	found: bool(),
 	number: int(),
 	state: str(),
+	isDraft: bool(),
 	title: str(),
 	url: str(),
+	checksUrl: str(),
 	merged: bool(),
 	closed: bool(),
+	checks: PrChecksSummary,
 });
 export type PrStatus = Static<typeof PrStatus>;
 

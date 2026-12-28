@@ -4,9 +4,17 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { GitRepoStatus, PrStatus } from "./contract.ts";
+import type { CheckOverall, GitRepoStatus, PrChecksSummary, PrStatus } from "./contract.ts";
 
 const execFileAsync = promisify(execFile);
+
+export const EMPTY_CHECKS: PrChecksSummary = {
+	overall: "none",
+	total: 0,
+	passed: 0,
+	failed: 0,
+	pending: 0,
+};
 
 export const EMPTY_GIT: GitRepoStatus = {
 	isGitRepo: false,
@@ -17,19 +25,152 @@ export const EMPTY_GIT: GitRepoStatus = {
 	isWorktree: false,
 	isDefaultBranch: false,
 	dirtyCount: 0,
+	remoteUrl: "",
+	branchUrl: "",
+	prsUrl: "",
 };
 
 export const EMPTY_PR: PrStatus = {
 	found: false,
 	number: 0,
 	state: "",
+	isDraft: false,
 	title: "",
 	url: "",
+	checksUrl: "",
 	merged: false,
 	closed: false,
+	checks: { ...EMPTY_CHECKS },
 };
 
 const DEFAULT_BRANCH_NAMES = new Set(["main", "master", "develop", "dev", "trunk"]);
+const PASS_CONCLUSIONS = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+const FAIL_CONCLUSIONS = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
+
+/** Normalizes a GitHub SSH or HTTPS git remote URL to `https://<host>/<owner>/<repo>`. */
+export function parseGitHubRepoUrl(rawRemote: string): string {
+	const trimmed = rawRemote.trim();
+	if (trimmed === "") return "";
+
+	const scpMatch = /^[^@\s]+@([^:\s/]+):([^/\s]+)\/([^\s]+)$/.exec(trimmed);
+	if (scpMatch) {
+		const host = scpMatch[1]!.toLowerCase();
+		const owner = scpMatch[2]!;
+		const repo = scpMatch[3]!.replace(/\.git$/i, "").replace(/\/+$/, "");
+		if (!host.includes("github") || repo === "") return "";
+		return `https://${host}/${owner}/${repo}`;
+	}
+
+	try {
+		const parsed = new URL(trimmed);
+		const host = parsed.hostname.toLowerCase();
+		if (!host.includes("github")) return "";
+		const segments = parsed.pathname
+			.replace(/^\/+/, "")
+			.replace(/\/+$/, "")
+			.split("/")
+			.filter((s) => s !== "");
+		if (segments.length < 2) return "";
+		const owner = segments[0]!;
+		const repo = segments[1]!.replace(/\.git$/i, "");
+		if (repo === "") return "";
+		return `https://${host}/${owner}/${repo}`;
+	} catch {
+		return "";
+	}
+}
+
+export function buildBranchUrl(repoUrl: string, branch: string): string {
+	if (repoUrl === "" || branch === "") return "";
+	const encoded = branch
+		.split("/")
+		.map((part) => encodeURIComponent(part))
+		.join("/");
+	return `${repoUrl}/tree/${encoded}`;
+}
+
+export function buildBranchPrsUrl(repoUrl: string, branch: string, isDefaultBranch: boolean): string {
+	if (repoUrl === "") return "";
+	if (branch === "" || isDefaultBranch) return `${repoUrl}/pulls`;
+	return `${repoUrl}/pulls?q=${encodeURIComponent(`head:${branch}`)}`;
+}
+
+export type RawStatusCheckItem = {
+	__typename?: string;
+	name?: string;
+	status?: string;
+	conclusion?: string | null;
+	context?: string;
+	state?: string;
+};
+
+export function summarizeStatusChecks(rollup: readonly RawStatusCheckItem[] | null | undefined): PrChecksSummary {
+	if (!Array.isArray(rollup) || rollup.length === 0) {
+		return { ...EMPTY_CHECKS };
+	}
+
+	let passed = 0;
+	let failed = 0;
+	let pending = 0;
+
+	for (const entry of rollup) {
+		if (!entry || typeof entry !== "object") continue;
+		const isStatusContext =
+			entry.__typename === "StatusContext" || (entry.context !== undefined && entry.status === undefined);
+
+		if (isStatusContext) {
+			const s = (entry.state ?? "").toUpperCase();
+			if (s === "SUCCESS") passed += 1;
+			else if (s === "FAILURE" || s === "ERROR") failed += 1;
+			else pending += 1;
+		} else {
+			const status = (entry.status ?? "").toUpperCase();
+			const conclusion = (entry.conclusion ?? "").toUpperCase();
+			if (status === "COMPLETED") {
+				if (PASS_CONCLUSIONS.has(conclusion)) passed += 1;
+				else if (FAIL_CONCLUSIONS.has(conclusion)) failed += 1;
+				else pending += 1;
+			} else {
+				pending += 1;
+			}
+		}
+	}
+
+	const total = passed + failed + pending;
+	let overall: CheckOverall = "none";
+	if (total > 0) {
+		if (failed > 0) overall = "fail";
+		else if (pending > 0) overall = "pending";
+		else overall = "pass";
+	}
+	return { overall, total, passed, failed, pending };
+}
+
+async function detectGitHubRemoteUrl(repoRoot: string): Promise<string> {
+	try {
+		const originUrl = await runCmd("git", ["remote", "get-url", "origin"], repoRoot);
+		const parsed = parseGitHubRepoUrl(originUrl);
+		if (parsed !== "") return parsed;
+	} catch {
+		// try any other remote
+	}
+	try {
+		const remotes = await runCmd("git", ["remote"], repoRoot);
+		for (const name of remotes.split("\n").map((r) => r.trim())) {
+			if (name === "" || name === "origin") continue;
+			try {
+				const url = await runCmd("git", ["remote", "get-url", name], repoRoot);
+				const parsed = parseGitHubRepoUrl(url);
+				if (parsed !== "") return parsed;
+			} catch {
+				// continue
+			}
+		}
+	} catch {
+		// ignore
+	}
+	return "";
+}
 
 async function runCmd(cmd: string, args: string[], cwd: string, timeout = 15_000): Promise<string> {
 	const { stdout } = await execFileAsync(cmd, args, {
@@ -103,8 +244,13 @@ export async function inspectGitFolder(folder: string): Promise<GitRepoStatus> {
 		dirtyCount = 0;
 	}
 
-	const defaultBranch = await detectDefaultBranch(mainRepoRoot);
+	const [defaultBranch, remoteUrl] = await Promise.all([
+		detectDefaultBranch(mainRepoRoot),
+		detectGitHubRemoteUrl(mainRepoRoot),
+	]);
 	const isDefaultBranch = branch === "" || branch === defaultBranch || DEFAULT_BRANCH_NAMES.has(branch);
+	const branchUrl = buildBranchUrl(remoteUrl, branch);
+	const prsUrl = buildBranchPrsUrl(remoteUrl, branch, isDefaultBranch);
 
 	return {
 		isGitRepo: true,
@@ -115,22 +261,27 @@ export async function inspectGitFolder(folder: string): Promise<GitRepoStatus> {
 		isWorktree,
 		isDefaultBranch,
 		dirtyCount,
+		remoteUrl,
+		branchUrl,
+		prsUrl,
 	};
 }
 
 type GhPrRow = {
 	number?: number;
 	state?: string;
+	isDraft?: boolean;
 	title?: string;
 	url?: string;
 	mergedAt?: string | null;
 	closedAt?: string | null;
+	statusCheckRollup?: RawStatusCheckItem[];
 };
 
 /** Checks GitHub PR status for `branch` inside `repoRoot` using `gh`. */
 export async function inspectGitHubPr(repoRoot: string, branch: string, isDefaultBranch: boolean): Promise<PrStatus> {
 	if (repoRoot === "" || branch === "" || isDefaultBranch) {
-		return { ...EMPTY_PR };
+		return { ...EMPTY_PR, checks: { ...EMPTY_CHECKS } };
 	}
 
 	try {
@@ -144,7 +295,7 @@ export async function inspectGitHubPr(repoRoot: string, branch: string, isDefaul
 				"--state",
 				"all",
 				"--json",
-				"number,state,title,url,mergedAt,closedAt",
+				"number,state,isDraft,title,url,mergedAt,closedAt,statusCheckRollup",
 				"--limit",
 				"5",
 			],
@@ -153,7 +304,7 @@ export async function inspectGitHubPr(repoRoot: string, branch: string, isDefaul
 		);
 		const parsed = JSON.parse(raw) as GhPrRow[];
 		if (!Array.isArray(parsed) || parsed.length === 0) {
-			return { ...EMPTY_PR };
+			return { ...EMPTY_PR, checks: { ...EMPTY_CHECKS } };
 		}
 		// Prefer an OPEN PR first (don't report merged if a newer PR is open), then MERGED, then CLOSED.
 		const chosen =
@@ -161,22 +312,26 @@ export async function inspectGitHubPr(repoRoot: string, branch: string, isDefaul
 			parsed.find((item) => item.state === "MERGED" || Boolean(item.mergedAt)) ??
 			parsed[0];
 		if (!chosen || typeof chosen.number !== "number") {
-			return { ...EMPTY_PR };
+			return { ...EMPTY_PR, checks: { ...EMPTY_CHECKS } };
 		}
 		const state = (chosen.state ?? "").toUpperCase();
 		const merged = state === "MERGED" || Boolean(chosen.mergedAt);
 		const closed = state === "CLOSED" && !merged;
+		const url = chosen.url ?? "";
 		return {
 			found: true,
 			number: chosen.number,
 			state,
+			isDraft: Boolean(chosen.isDraft),
 			title: chosen.title ?? "",
-			url: chosen.url ?? "",
+			url,
+			checksUrl: url ? `${url}/checks` : "",
 			merged,
 			closed,
+			checks: summarizeStatusChecks(chosen.statusCheckRollup),
 		};
 	} catch {
-		return { ...EMPTY_PR };
+		return { ...EMPTY_PR, checks: { ...EMPTY_CHECKS } };
 	}
 }
 
