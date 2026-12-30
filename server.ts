@@ -18,9 +18,11 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
+import { KeptSessions } from "./contract.server.ts";
 import {
 	AllAgentSessions,
 	type SessionSettleStatus,
+	SettleAction,
 	SettleConfigKind,
 	SettledLogEntry,
 	SettleMode,
@@ -80,6 +82,12 @@ const InactivityDays = agentsDockPlugin.thingValue(SettleConfigKind, "inactivity
 	version: 1,
 	schema: int(),
 	empty: 0,
+});
+
+const InactivityAction = agentsDockPlugin.thingValue(SettleConfigKind, "inactivity-action", {
+	version: 1,
+	schema: SettleAction,
+	empty: "archive",
 });
 
 const KeepOpenPrs = agentsDockPlugin.thingValue(SettleConfigKind, "keep-open-prs", {
@@ -145,19 +153,29 @@ async function resolveSessionMeta(
 	}
 }
 
-/** Archives a session workspace via its parent workspace's Move tick. */
-async function archiveSessionWorkspace(session: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+/** Archives or permanently deletes a session workspace via its parent workspace's Move tick. */
+async function disposeSessionWorkspace(
+	session: WorkspaceId,
+	action: SettleAction,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<void> {
 	const own = await ctx.get(Workspace, { workspace: session });
 	try {
 		const { parent } = own.info.value;
 		if (parent === null) {
-			throw new Error(`Session ${session} has no parent workspace and cannot be archived.`);
+			throw new Error(
+				`Session ${session} has no parent workspace and cannot be ${action === "delete" ? "deleted" : "archived"}.`,
+			);
 		}
 		const above = await ctx.get(Workspace, { workspace: parent });
 		try {
 			const move = withTicks(above, "move");
 			if (!move) throw new Error("Missing move permission on parent workspace.");
-			await move.archiveWorkspace({ workspace: session, archived: true }, ctx);
+			if (action === "delete") {
+				await move.removeWorkspace({ workspace: session }, ctx);
+			} else {
+				await move.archiveWorkspace({ workspace: session, archived: true }, ctx);
+			}
 		} finally {
 			above.release();
 		}
@@ -168,6 +186,7 @@ async function archiveSessionWorkspace(session: WorkspaceId, ctx: Ctx<PiRoamPrin
 
 export default defineFacet((host) => {
 	serveSelections(host, [AllAgentSessions]);
+	host.serve(KeptSessions, { compose: (table) => table.map(({ value }) => value) });
 
 	const statusCache = new Map<string, CacheEntry>();
 	// Tracks active sessionId -> linked worktree repoRoot so we never tear down a worktree another session uses.
@@ -182,6 +201,7 @@ export default defineFacet((host) => {
 			DeleteBranchOnAuto,
 			SettleOnPrClosed,
 			InactivityDays,
+			InactivityAction,
 			KeepOpenPrs,
 			PollIntervalSec,
 			RecentSettled,
@@ -194,9 +214,21 @@ export default defineFacet((host) => {
 			const deleteBranchOnAuto = DeleteBranchOnAuto.at(self, thing);
 			const settleOnPrClosed = SettleOnPrClosed.at(self, thing);
 			const inactivityDays = InactivityDays.at(self, thing);
+			const inactivityAction = InactivityAction.at(self, thing);
 			const keepOpenPrs = KeepOpenPrs.at(self, thing);
 			const pollIntervalSec = PollIntervalSec.at(self, thing);
 			const recentSettled = RecentSettled.at(self, thing);
+			const keptSessions = self.registry(KeptSessions);
+
+			/** Whether a plugin keeps `session` from being settled by itself; one that can't say now keeps it too. */
+			async function isKept(session: string, ctx: Ctx<PiRoamPrincipal>): Promise<boolean> {
+				try {
+					const says = await Promise.all((keptSessions.value ?? []).map((keeps) => keeps(session, ctx)));
+					return says.includes(true);
+				} catch {
+					return true;
+				}
+			}
 
 			async function inspectOne(
 				args: {
@@ -225,7 +257,8 @@ export default defineFacet((host) => {
 				const inactiveThreshold = inactivityDays.value.value;
 				const preserveOpenPrs = keepOpenPrs.value.value;
 				const touchedKey = args.touchedAt ? String(Math.floor(args.touchedAt / 60_000)) : "0";
-				const cacheKey = `${args.session}::${folder}::${sessionName}::${includePrClosed ? "1" : "0"}::${inactiveThreshold}::${preserveOpenPrs ? "1" : "0"}::${linearConfigured.value.value ? "1" : "0"}::${touchedKey}`;
+				const kept = await isKept(args.session, ctx);
+				const cacheKey = `${args.session}::${folder}::${sessionName}::${includePrClosed ? "1" : "0"}::${inactiveThreshold}::${preserveOpenPrs ? "1" : "0"}::${linearConfigured.value.value ? "1" : "0"}::${touchedKey}::${kept ? "kept" : ""}`;
 				const now = Date.now();
 				if (!args.forceRefresh) {
 					const cached = statusCache.get(cacheKey);
@@ -292,6 +325,9 @@ export default defineFacet((host) => {
 						}
 					}
 
+					// Its worktree was noted above, so another session settling never takes it away.
+					if (kept) reasons.length = 0;
+
 					const sharedWorktreeCount = countOtherSessionsInWorktree(
 						args.session,
 						git.repoRoot,
@@ -348,6 +384,7 @@ export default defineFacet((host) => {
 					removeWorktree: boolean;
 					deleteBranch: boolean;
 					forceClean: boolean;
+					action: SettleAction;
 					reason: string;
 					triggerMode: "one-click" | "auto-archive";
 				},
@@ -405,17 +442,18 @@ export default defineFacet((host) => {
 								})
 							: { worktreeRemoved: false, branchDeleted: false, warnings: [] };
 
-				await archiveSessionWorkspace(args.session as WorkspaceId, ctx);
+				await disposeSessionWorkspace(args.session as WorkspaceId, args.action, ctx);
 				activeRepoRoots.delete(args.session);
 
 				for (const key of statusCache.keys()) {
 					if (key.startsWith(`${args.session}::`)) statusCache.delete(key);
 				}
 
+				const baseReason = args.reason || "Settled manually";
 				const entry: SettledLogEntry = {
 					session: args.session,
 					sessionName: sessionName || args.session,
-					reason: args.reason || "Settled manually",
+					reason: args.action === "delete" ? `${baseReason} (deleted)` : baseReason,
 					worktreeRemoved: cleanup.worktreeRemoved,
 					branchDeleted: cleanup.branchDeleted,
 					mode: args.triggerMode,
@@ -424,7 +462,7 @@ export default defineFacet((host) => {
 
 				await recentSettled.update((prev) => [entry, ...prev].slice(0, MAX_HISTORY), ctx);
 
-				const parts = ["Session archived"];
+				const parts = [args.action === "delete" ? "Session deleted" : "Session archived"];
 				if (cleanup.worktreeRemoved) parts.push("worktree removed");
 				if (cleanup.branchDeleted) parts.push(`branch ${git.branch} deleted`);
 
@@ -445,6 +483,7 @@ export default defineFacet((host) => {
 				deleteBranchOnAuto: () => deleteBranchOnAuto.value,
 				settleOnPrClosed: () => settleOnPrClosed.value,
 				inactivityDays: () => inactivityDays.value,
+				inactivityAction: () => inactivityAction.value,
 				keepOpenPrs: () => keepOpenPrs.value,
 				pollIntervalSec: () => pollIntervalSec.value,
 				linearConfigured: () => linearConfigured.value,
@@ -466,6 +505,9 @@ export default defineFacet((host) => {
 					if (args.inactivityDays !== undefined) {
 						const clamped = Math.max(0, Math.min(365, Math.round(args.inactivityDays)));
 						await inactivityDays.update(() => clamped, ctx);
+					}
+					if (args.inactivityAction !== undefined) {
+						await inactivityAction.update(() => args.inactivityAction!, ctx);
 					}
 					if (args.keepOpenPrs !== undefined) {
 						await keepOpenPrs.update(() => args.keepOpenPrs!, ctx);
@@ -558,6 +600,9 @@ export default defineFacet((host) => {
 							status.reasons.some((r) => r.startsWith("Inactive "));
 
 						if (isAuto && status.settled && terminalEligibleForAuto && item.working !== true) {
+							const isInactivityOnly =
+								status.reasons.length > 0 && status.reasons.every((r) => r.startsWith("Inactive "));
+							const chosenAction: SettleAction = isInactivityOnly ? inactivityAction.value.value : "archive";
 							try {
 								const { entry } = await doSettle(
 									{
@@ -567,6 +612,7 @@ export default defineFacet((host) => {
 										removeWorktree: resolveWorktreeOnAuto.value.value,
 										deleteBranch: deleteBranchOnAuto.value.value,
 										forceClean: false,
+										action: chosenAction,
 										reason: status.reasons.join(" · "),
 										triggerMode: "auto-archive",
 									},
@@ -594,6 +640,7 @@ export default defineFacet((host) => {
 							removeWorktree: args.removeWorktree === true,
 							deleteBranch: args.deleteBranch === true,
 							forceClean: args.forceClean === true,
+							action: args.action ?? "archive",
 							reason: args.reason ?? "",
 							triggerMode: "one-click",
 						},

@@ -58,7 +58,12 @@ export const messages = agentsDockPlugin.messages({
 		triggersHeading: "Triggers",
 		triggerPrMerged: "GitHub PR merged (always on via gh CLI)",
 		triggerPrClosed: "Also settle when a PR is closed without merging",
-		inactivityLabel: "Settle inactive sessions after",
+		inactivityLabel: "Idle session timeout",
+		inactivityActionLabel: "When idle timeout is reached",
+		inactivityActionArchive: "Archive session (reversible)",
+		inactivityActionDelete: "Delete session permanently",
+		inactivityDeleteWarning:
+			"Auto-archive mode will permanently delete idle sessions past this threshold. This cannot be undone.",
 		keepOpenPrsLabel: "Keep inactive sessions that have an open PR",
 		sharedWorktreeWarning: (count: number) =>
 			`${count} other active ${count === 1 ? "session is" : "sessions are"} using this worktree. Worktree and branch cleanup are blocked until the last session settles.`,
@@ -84,6 +89,8 @@ export const messages = agentsDockPlugin.messages({
 		noHistory: "No sessions settled yet.",
 		settleButton: "Settle",
 		settleConfirm: "Settle & Archive",
+		settleConfirmDelete: "Settle & Delete",
+		settleActionLabel: "Session action",
 		settling: "Settling…",
 		cancel: "Cancel",
 		close: "Close",

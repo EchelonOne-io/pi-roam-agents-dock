@@ -10,6 +10,7 @@ const CONFIG_FIELDS = [
 	"deleteBranchOnAuto",
 	"settleOnPrClosed",
 	"inactivityDays",
+	"inactivityAction",
 	"keepOpenPrs",
 	"pollIntervalSec",
 	"linearConfigured",

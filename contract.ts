@@ -34,6 +34,10 @@ export const AllAgentSessions = agentsDockPlugin.selection("all-agent-sessions",
 export const SettleMode = union([lit("one-click"), lit("auto-archive")]);
 export type SettleMode = Static<typeof SettleMode>;
 
+/** Whether settling a session archives it (reversible) or deletes it permanently. */
+export const SettleAction = union([lit("archive"), lit("delete")]);
+export type SettleAction = Static<typeof SettleAction>;
+
 /** Git repository and worktree state for a session's folder. */
 export const GitRepoStatus = obj({
 	isGitRepo: bool(),
@@ -158,6 +162,7 @@ export const SettleConfigKind = agentsDockPlugin.thing("settle-config", {
 		deleteBranchOnAuto: bool(),
 		settleOnPrClosed: bool(),
 		inactivityDays: int(),
+		inactivityAction: SettleAction,
 		keepOpenPrs: bool(),
 		pollIntervalSec: int(),
 		linearConfigured: bool(),
@@ -172,6 +177,7 @@ export const SettleConfigKind = agentsDockPlugin.thing("settle-config", {
 				deleteBranchOnAuto: opt(bool()),
 				settleOnPrClosed: opt(bool()),
 				inactivityDays: opt(int()),
+				inactivityAction: opt(SettleAction),
 				keepOpenPrs: opt(bool()),
 				pollIntervalSec: opt(int()),
 			}),
@@ -210,6 +216,7 @@ export const SettleConfigKind = agentsDockPlugin.thing("settle-config", {
 				removeWorktree: opt(bool()),
 				deleteBranch: opt(bool()),
 				forceClean: opt(bool()),
+				action: opt(SettleAction),
 				reason: opt(str({ max: 500 })),
 			}),
 			SettleResult,
@@ -226,6 +233,7 @@ export const SettleConfigKind = agentsDockPlugin.thing("settle-config", {
 				"deleteBranchOnAuto",
 				"settleOnPrClosed",
 				"inactivityDays",
+				"inactivityAction",
 				"keepOpenPrs",
 				"pollIntervalSec",
 				"linearConfigured",

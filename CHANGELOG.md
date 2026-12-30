@@ -1,3 +1,11 @@
+## [0.4.0]
+
+### Added
+
+- Choose what the idle timeout does: archive a session, or delete it permanently.
+- `kept-sessions`, a registry other plugins add to: a session one of them keeps is never offered as settled or settled
+  automatically. Crew keeps its leads this way.
+
 ## [0.3.1]
 
 ### Fixed

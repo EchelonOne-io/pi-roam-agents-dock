@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT, PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
 import type { SessionSummary } from "@earendil-works/pi-roam/v1/sessions";
 import { ArchiveIcon, CheckIcon, useAction, useMessages, useSelection } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import { AllAgentSessions, type SessionSettleStatus, type SettleMode } from "./contract.ts";
+import { AllAgentSessions, type SessionSettleStatus, type SettleAction, type SettleMode } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./settle.module.css";
 import { SettleModal } from "./settle-modal.tsx";
@@ -22,10 +22,13 @@ const POLL_OPTIONS = [
 
 const INACTIVITY_OPTIONS = [
 	{ value: 0, label: "Off" },
+	{ value: 1, label: "1 day" },
 	{ value: 3, label: "3 days" },
 	{ value: 7, label: "7 days" },
 	{ value: 14, label: "14 days" },
 	{ value: 30, label: "30 days" },
+	{ value: 60, label: "60 days" },
+	{ value: 90, label: "90 days" },
 ] as const;
 
 export function SettleSection() {
@@ -55,6 +58,7 @@ export function SettleSection() {
 		deleteBranchOnAuto?: boolean;
 		settleOnPrClosed?: boolean;
 		inactivityDays?: number;
+		inactivityAction?: SettleAction;
 		keepOpenPrs?: boolean;
 		pollIntervalSec?: number;
 	}) => {
@@ -177,15 +181,35 @@ export function SettleSection() {
 						</select>
 					</div>
 					{data.inactivityDays > 0 ? (
-						<label className={styles.checkRow}>
-							<input
-								checked={data.keepOpenPrs}
-								disabled={!configure}
-								onChange={(e) => updateConfig({ keepOpenPrs: e.target.checked })}
-								type="checkbox"
-							/>
-							<span>{t("keepOpenPrsLabel")}</span>
-						</label>
+						<>
+							<div className={styles.inlineRow}>
+								<label className={styles.groupDesc} htmlFor="settle-inactivity-action">
+									{t("inactivityActionLabel")}:
+								</label>
+								<select
+									className={styles.select}
+									disabled={!configure}
+									id="settle-inactivity-action"
+									onChange={(e) => updateConfig({ inactivityAction: e.target.value as SettleAction })}
+									value={data.inactivityAction}
+								>
+									<option value="archive">{t("inactivityActionArchive")}</option>
+									<option value="delete">{t("inactivityActionDelete")}</option>
+								</select>
+							</div>
+							{data.inactivityAction === "delete" ? (
+								<div className={styles.warningBox}>{t("inactivityDeleteWarning")}</div>
+							) : null}
+							<label className={styles.checkRow}>
+								<input
+									checked={data.keepOpenPrs}
+									disabled={!configure}
+									onChange={(e) => updateConfig({ keepOpenPrs: e.target.checked })}
+									type="checkbox"
+								/>
+								<span>{t("keepOpenPrsLabel")}</span>
+							</label>
+						</>
 					) : null}
 					<div className={styles.inlineRow}>
 						<label className={styles.groupDesc} htmlFor="settle-poll-interval">

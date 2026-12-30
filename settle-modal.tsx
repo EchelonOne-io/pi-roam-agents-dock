@@ -1,9 +1,9 @@
 // Confirmation modal for settling a session: shows PR/Linear status and lets the user resolve git worktree/branch.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-roam/v1";
-import { ArchiveIcon, CloseIcon, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { ArchiveIcon, CloseIcon, DeleteIcon, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
-import type { SessionSettleStatus, SettleResult } from "./contract.ts";
+import type { SessionSettleStatus, SettleAction, SettleResult } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./settle.module.css";
 import { useSettleConfig } from "./use-settle-config.ts";
@@ -40,6 +40,15 @@ export function SettleModal({ session, sessionName, folder, initialStatus, onClo
 		),
 	);
 	const [forceClean, setForceClean] = useState(false);
+	const defaultAction: SettleAction =
+		initialStatus &&
+		initialStatus.reasons.length > 0 &&
+		initialStatus.reasons.every((r) => r.startsWith("Inactive ")) &&
+		configHold.kind === "ready" &&
+		configHold.held.data.inactivityAction === "delete"
+			? "delete"
+			: "archive";
+	const [sessionAction, setSessionAction] = useState<SettleAction>(defaultAction);
 
 	const read = configHold.kind === "ready" ? configHold.held.can.read : undefined;
 	const act = configHold.kind === "ready" ? configHold.held.can.act : undefined;
@@ -93,6 +102,7 @@ export function SettleModal({ session, sessionName, folder, initialStatus, onClo
 						removeWorktree,
 						deleteBranch,
 						forceClean,
+						action: sessionAction,
 						reason: status?.reasons.join(" · ") || "Settled manually",
 					},
 					ctx,
@@ -232,6 +242,22 @@ export function SettleModal({ session, sessionName, folder, initialStatus, onClo
 					</div>
 				) : null}
 
+				<div className={styles.inlineRow}>
+					<label className={styles.groupDesc} htmlFor="settle-modal-action">
+						{t("settleActionLabel")}:
+					</label>
+					<select
+						className={styles.select}
+						disabled={settling}
+						id="settle-modal-action"
+						onChange={(e) => setSessionAction(e.target.value as SettleAction)}
+						value={sessionAction}
+					>
+						<option value="archive">{t("inactivityActionArchive")}</option>
+						<option value="delete">{t("inactivityActionDelete")}</option>
+					</select>
+				</div>
+
 				{error ? <div className={styles.errorBox}>{error}</div> : null}
 
 				<div className={styles.modalActions}>
@@ -239,13 +265,19 @@ export function SettleModal({ session, sessionName, folder, initialStatus, onClo
 						{t("cancel")}
 					</button>
 					<button
-						className={`${styles.btn} ${styles.btnPrimary}`}
+						className={`${styles.btn} ${sessionAction === "delete" ? styles.btnDanger : styles.btnPrimary}`}
 						disabled={settling || loading}
 						onClick={() => void handleConfirm()}
 						type="button"
 					>
-						<ArchiveIcon size={14} />
-						<span>{settling ? t("settling") : t("settleConfirm")}</span>
+						{sessionAction === "delete" ? <DeleteIcon size={14} /> : <ArchiveIcon size={14} />}
+						<span>
+							{settling
+								? t("settling")
+								: sessionAction === "delete"
+									? t("settleConfirmDelete")
+									: t("settleConfirm")}
+						</span>
 					</button>
 				</div>
 			</div>
